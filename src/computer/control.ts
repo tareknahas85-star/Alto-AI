@@ -17,6 +17,7 @@ import { addBrowserTools } from './browser-agent'
 import { readState } from '../core/state'
 import { isUnattended, currentMode, emitProgress } from '../core/progress'
 import { buildProject } from '../core/workspace'
+import { readFile as readFileSmart } from '../tools/file-tools'
 import { isBuildDeleteCommand } from '../core/build-guards'
 
 // ---------- config (master switch, default OFF) ----------
@@ -526,6 +527,11 @@ export function addComputerTools(
     if (/\.(ppk|pem|key|pfx|kdbx)$/i.test(p) || /secure-keys|\.ssh|\.env$|credentials/i.test(p))
       return 'Error: reading credential/secret files is blocked.'
     try {
+      if (/\.(pdf|docx|xlsx|pptx)$/i.test(p)) {
+        // 5.21.34: binary documents go through the real extractor (a PDF read as UTF-8 is garbage, which sent the agent into dozens of shell scripts).
+        const doc = await readFileSmart(p)
+        return doc.length > 40000 ? doc.slice(0, 40000) + '\n…[truncated]' : doc
+      }
       const st = await fsp.stat(p)
       if (st.size > 2_000_000) return 'Error: file too large'
       const t = await fsp.readFile(p, 'utf-8')
@@ -545,7 +551,7 @@ export function addComputerTools(
       const bproj = currentMode()?.kind === 'auto' ? buildProject() : null
       if (bproj?.path) {
         const rel = path.relative(path.resolve(bproj.path), path.resolve(p))
-        if (rel.startsWith('..') || path.isAbsolute(rel)) return 'Error: build mode — files must be created INSIDE the project folder ' + bproj.path + ' (refused: ' + p + '). Use a path under it.'
+        if (rel.startsWith('..') || path.isAbsolute(rel)) return 'Error: build mode — files must be created INSIDE the project folder ' + bproj.path + ' (refused: ' + p + '). Use a path under it. The active project is "' + bproj.name + '". If the user asked for a DIFFERENT or NEW project folder, do not get around this guard with shell commands: tell the user to add/select that project under Projects (or switch build mode off) and continue after that.'
       }
       const exists = fs.existsSync(p)
       if (exists && a.overwrite !== true) return 'Error: file already exists. Pass overwrite:true to replace it (a backup copy is made) or choose a new name.'

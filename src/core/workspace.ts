@@ -92,10 +92,12 @@ export function activeProject(): Project | null {
 // 5.17.9: مشروع التشغيل لوضع البناء: إذا ما في مشروع فعّال، بياخد المشروع اللي اسمه مذكور برسالة المستخدم.
 let runProject: Project | null = null
 export function setRunProject(userText: string): void {
-  runProject = activeProject() ? null : findProjectByText(userText, readProjects().projects)
+  const named = findProjectByText(userText, readProjects().projects)
+  // 5.21.34: a registered project named in the request wins over the active one (the active one still wins when nothing is named).
+  runProject = named && named.id !== activeProject()?.id ? named : activeProject() ? null : named
 }
 export function buildProject(): Project | null {
-  return activeProject() ?? runProject
+  return runProject ?? activeProject()
 }
 
 // ---------- Conversations ----------
