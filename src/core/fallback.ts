@@ -168,7 +168,11 @@ export async function executeWithFallback(
     // المنفّذ المختار يدوياً بيتخطّى لو موديل خفيف (flash/lite/mini...): ما بينفّذ بثقة.
     const weakId = (m: string): boolean => WEAK_MODEL.test(m.startsWith(CUSTOM_PREFIX) ? (getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? '') : m)
     if (roleEx !== 'auto' && weakId(roleEx)) emitProgress('المنفّذ المختار موديل خفيف: بنحترم اختيارك، والمراجع القوي بيتأكد من النتيجة ويطلب إعادة لو غلط.')
-    const strongOnly = list.filter((m) => m === roleEx || isCliModel(m) || isAgentEngine(m) || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
+    // 5.21.35: الموديل اللي اخترتو بإيدك من قائمة «الموديل» بيتخطّى الحارس متل المنفّذ المختار (كان اسم فيه free/flash يتحجب حتى لو بيدعم الأدوات).
+    const md = currentMode()
+    const handPick = md?.kind === 'model' ? md.id : ''
+    if (handPick && weakId(handPick)) emitProgress('الموديل المختار اسمو بيدل إنو خفيف/مجاني: بنحترم اختيارك، والمراجع بيتأكد من النتيجة.')
+    const strongOnly = list.filter((m) => m === roleEx || (!!handPick && m === handPick) || isCliModel(m) || isAgentEngine(m) || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
     if (!strongOnly.length) {
       return { content: '❌ ما في موديل مناسب لتنفيذ مهمة بناء بأدوات الجهاز (الباقي بس موديلات مجانية أو خفيفة متل Flash وapinex، وهدول ما بينفّذوا بثقة). اختار من قائمة المنفّذ موديل Claude/GPT أو Gemini Pro وأعد الطلب.', modelUsed: 'none', success: false, triedModels: [] as string[] } as unknown as FallbackResult
     }
@@ -714,11 +718,14 @@ async function executeWithFallbackInner(
           if (shot) messages.push({ role: 'user', content: [{ type: 'text', text: 'Current Android screen:' }, { type: 'image_url', image_url: { url: shot } }] })
           continue
         }
-        if (useTools && calls_.length && emptyNudges < 2 && !(msg?.content ?? '').trim()) {
+        if (useTools && emptyNudges < 2 && !(msg?.content ?? '').trim()) {
           // 5.21.34: empty turn after tool calls (eight models in one run ended like this): ask the same model to continue or to answer.
+          // 5.21.35: same for an empty FIRST turn (no tool used yet), and the finish reason is logged so the cause is visible.
           emptyNudges++
-          emitProgress('رد فاضي بعد الأدوات، عم أطلب منو يكمّل')
-          messages.push({ role: 'user', content: 'Your last turn was empty. If the task is not finished, continue it with your tools. If it is finished, write the final answer for the user now: what was really done (from the tool results) and what is left.' })
+          const fr = String(completion.choices[0]?.finish_reason ?? '?')
+          try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: رد فاضي (finish=' + fr + ', أدوات=' + calls_.length + ', محاولة ' + emptyNudges + ')\n') } catch { /* السجل اختياري */ }
+          emitProgress(calls_.length ? 'رد فاضي بعد الأدوات، عم أطلب منو يكمّل' : 'رد فاضي من أول خطوة، عم أعيد الطلب')
+          messages.push({ role: 'user', content: calls_.length ? 'Your last turn was empty. If the task is not finished, continue it with your tools. If it is finished, write the final answer for the user now: what was really done (from the tool results) and what is left.' : 'Your last turn was empty. Do the task now: use your tools to do it, or write the answer.' })
           continue
         }
         content = msg?.content || ''
