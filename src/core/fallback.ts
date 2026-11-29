@@ -234,7 +234,8 @@ export async function executeWithFallback(
         r.content +=
           '\n\n---\nمراجعة مستقلة (' + rv.reviewer + (rv.independent ? '' : '، مو مستقل') + '): ' + (rv.verdict === 'FAIL' ? '❌ فشل' : rv.verdict === 'PASS' ? '✅ نجح' : '❓ غير محسوم') +
           ' — ' + rv.findings + ' ملاحظة (' + rv.high + ' خطيرة)' + (rounds ? ' — بعد ' + rounds + ' دورة تصليح' : !canRepair && rv.verdict === 'FAIL' ? ' — بدون تصليح تلقائي (المنفّذ ما عنده أدوات)' : '') +
-          (top.length ? '\n' + top.join('\n') : '')
+          (top.length ? '\n' + top.join('\n') : '') +
+          (rv.skipped?.length ? '\n⚠️ مراجع ما اشتغل قبلو: ' + rv.skipped.slice(0, 2).join(' | ') : '')
         if (rv.verdict === 'FAIL' && rv.findings === 0 && rv.high === 0) {
           r.failures = [...(r.failures || []), { model: rv.reviewer, reason: 'المراجعة المستقلة ما حسمت (فشل بدون ملاحظات واضحة)' }]
           r.content = 'ℹ️ المراجعة المستقلة ما قدرت تحسم (رجّعت "فشل" بدون ولا ملاحظة واضحة)، فما عملت تصليح تلقائي. راجع الرد بنفسك.\n\n' + r.content
@@ -323,6 +324,8 @@ async function executeWithFallbackInner(
   const toolsUsed: string[] = []
   const signal = currentSignal()
   const failures: { model: string; reason: string }[] = loggedFailures()
+  // 5.21.34: build mode picks its project from the request on every path (API models too), and a stale choice never leaks into other modes.
+  setRunProject(currentMode()?.kind === 'auto' ? userInput : '')
 
   const queue = [...models]
   // Strong-first policy: a complex or action request never drops to a weaker model while a strong one is busy.
@@ -342,8 +345,20 @@ async function executeWithFallbackInner(
   let freeLimitNoted = false
   let weakSkipped = false
   let strongFailed = false
+  // 5.21.34: a long action task used to walk the whole list (one run: 16 failures, 85 minutes, nothing done). Stop after a few attempts that
+  // ended without finishing, or after a time budget, and report the real state instead.
+  const MAX_INCOMPLETE = 4
+  const MAX_CHAIN_MS = 25 * 60 * 1000
+  const chainStart = Date.now()
   while (queue.length) {
     const model = queue.shift() as string
+    const incompleteN = failures.filter((f) => f.reason.startsWith('ما كمّل المهمة')).length
+    if (lastFailed && (incompleteN >= MAX_INCOMPLETE || Date.now() - chainStart > MAX_CHAIN_MS)) {
+      const mins = Math.round((Date.now() - chainStart) / 60000)
+      failures.push({ model: 'وقفنا', reason: incompleteN + ' محاولات ما اكتملت خلال ' + mins + ' دقيقة، وقفنا بدل ما نكمّل السلسلة كلها. أعد المحاولة بموديل/محرّك بتختارو بإيدك، الحالة محفوظة بملفات المشروع.' })
+      emitProgress('وقفنا بعد ' + incompleteN + ' محاولات ما اكتملت (' + mins + ' دقيقة)')
+      break
+    }
     // Strong-first policy: before trying a weaker model, check whether a strong one is busy (cooling down or failed in this request).
     if (strongRequired) {
       const busy = strongInList.filter((m) => rateLimitWaitSec(m) > 0 || failures.some((f) => f.model === m))
@@ -575,6 +590,7 @@ async function executeWithFallbackInner(
       let useTools = !!toolset?.defs.length && !toolsRejected
       let content = ''
       let capHit = true
+      let emptyNudges = 0
       const calls_: { name: string; key: string; out: string }[] = []
       const pcMode = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
       const attemptStart = Date.now()
@@ -696,6 +712,13 @@ async function executeWithFallbackInner(
           // Android screenshot taken by a tool this round: attach it so the model can see the screen.
           const shot = takePendingImage()
           if (shot) messages.push({ role: 'user', content: [{ type: 'text', text: 'Current Android screen:' }, { type: 'image_url', image_url: { url: shot } }] })
+          continue
+        }
+        if (useTools && calls_.length && emptyNudges < 2 && !(msg?.content ?? '').trim()) {
+          // 5.21.34: empty turn after tool calls (eight models in one run ended like this): ask the same model to continue or to answer.
+          emptyNudges++
+          emitProgress('رد فاضي بعد الأدوات، عم أطلب منو يكمّل')
+          messages.push({ role: 'user', content: 'Your last turn was empty. If the task is not finished, continue it with your tools. If it is finished, write the final answer for the user now: what was really done (from the tool results) and what is left.' })
           continue
         }
         content = msg?.content || ''

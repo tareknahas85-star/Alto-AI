@@ -10,6 +10,15 @@ function errMessage(e: unknown): string {
 
 const MAX_READ_CHARS = 200_000
 
+/** True when extracted Arabic text is in visual order with letters/diacritics split into tiny lines (typical for design-tool PDFs). */
+export function looksScrambledArabic(raw: string): boolean {
+  if (!/[\u0600-\u06FF]/.test(raw)) return false
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines.length < 8) return false
+  const tiny = lines.filter((l) => l.length <= 2).length
+  return tiny / lines.length > 0.12
+}
+
 // PDFs are binary: extract their text instead of returning raw bytes (which models cannot read and then guess about).
 async function readPdfText(filePath: string): Promise<string> {
   const mod = (await import('pdf-parse/lib/pdf-parse.js')) as unknown as { default: (b: Buffer) => Promise<{ text: string; numpages: number }> }
@@ -20,9 +29,12 @@ async function readPdfText(filePath: string): Promise<string> {
   if (raw.length > 0 && nuls / raw.length > 0.02) {
     return `[PDF ${filePath}: text extraction is UNRELIABLE (scrambled characters, typical for Arabic PDFs). Do not guess or fill in the content. Tell the user and ask for a .md/.txt/.docx version of the document.]`
   }
+  if (looksScrambledArabic(raw)) {
+    return `[PDF ${filePath}: the Arabic text came out SCRAMBLED (reversed letters, split diacritics), so it cannot be trusted. Do not guess or fill in the content, and do not try other PDF libraries through shell commands. Tell the user and ask for screenshots/images of the pages (images can be read) or a .md/.txt/.docx version.]`
+  }
   const text = raw.replace(/\n{3,}/g, '\n\n').trim()
   if (text.length < 20) {
-    return `[PDF ${filePath}: ${r.numpages} page(s) but NO extractable text — it is probably a scan (images). OCR is not available. Do not guess the content; tell the user and ask for a text/Word version.]`
+    return `[PDF ${filePath}: ${r.numpages} page(s) but NO extractable text — it is probably a scan (images). OCR is not available. Do NOT try other PDF libraries through shell commands (it only wastes time and returns the same nothing). Do not guess the content; tell the user and ask for a text/Word version.]`
   }
   const cut = text.length > MAX_READ_CHARS
   return `[PDF text extracted: ${r.numpages} page(s)${cut ? ', truncated to ' + MAX_READ_CHARS + ' characters' : ''}]\n` + (cut ? text.slice(0, MAX_READ_CHARS) : text)

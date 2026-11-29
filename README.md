@@ -33,14 +33,14 @@
 |---|---|
 | ▶️ **Full walkthrough · الشرح الكامل** (3 min · 3 دقايق) | [Watch · شوف](https://youtu.be/1pAgZwKZ9tk) |
 | 📺 **Feature by feature · ميزة بميزة** (9 short episodes · 9 حلقات قصيرة) | [Playlist · القائمة](https://www.youtube.com/playlist?list=PLcNiveD7O_pU) |
-| 🚀 **What's new in 5.21.33 · شو الجديد بـ 5.21.33** | [Changelog · السجل](CHANGELOG.md) |
+| 🚀 **What's new in 5.21.34 · شو الجديد بـ 5.21.34** | [Changelog · السجل](CHANGELOG.md) |
 | 🔔 **Channel · القناة** | [TaNa Lab on YouTube](https://www.youtube.com/@tanalabtech) |
 
 ## Download · التحميل
 
 | | 📘 Guide · الدليل | Windows | Linux / Ubuntu | Android |
 |---|---|---|---|---|
-| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.33-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.33/Alto-AI-5.21.33-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.33/Alto-AI-5.21.33-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
+| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.34-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.34/Alto-AI-5.21.34-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.34/Alto-AI-5.21.34-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
 
 📘 **Start here:** the interactive guide is one HTML file that works offline on any device. Download it and open it in any browser.
 📘 **ابدأ من هون:** الدليل التفاعلي ملف واحد بيشتغل بلا نت على أي جهاز. نزّلو وافتحو بأي متصفح.
@@ -67,7 +67,16 @@ or build it yourself. The Windows installer is not signed, so the first time
 Windows SmartScreen shows a warning: press **More info**, then **Run anyway**.
 Every release has a `SHA256SUMS.txt` file so you can check your download.
 
-### What's new in 5.21.33
+### What's new in 5.21.34
+
+- **Long tasks stop instead of looping.** After 4 attempts that ended unfinished, or 25 minutes, the app reports the real state instead of walking the whole model list (one run lost 85 minutes to 16 failures).
+- **Dead models are set aside.** A model that was withdrawn (404 "no longer available") or cannot hold a conversation ("Multiturn chat is not enabled") is skipped for a day.
+- **Empty turns after tools are retried.** The same model is asked, at most twice, to continue or to write the final answer, instead of counting as a failure.
+- **Reviewer failures are visible.** If your chosen reviewer does not run, the review shows who failed and why.
+- **Build mode follows the request.** A registered project named in the request is built even when another project is active, and the refusal message no longer pushes the model to bypass the guard with shell commands.
+- **Better file reading.** `pc_read_file` reads PDF, Word, Excel and PowerPoint properly, and scrambled Arabic PDF text (design-tool exports) is reported honestly with a request for page images.
+
+### Earlier: 5.21.33
 
 - **A manual «Scan models» button.** It runs the full master test on the models you have a key for and shows which ones qualify as master and why the others do not (expired key, quota used up, too slow). It only runs when you press it, and local models are never scanned or picked automatically.
 - **Dead models are skipped for a while.** A model with no credit (402) or a bad key (401) is set aside on its own instead of wasting attempts on every message. Fix the key and a manual check puts it back.
@@ -378,7 +387,16 @@ and the licenses of the libraries it uses are in
 
 <a id="whatsnew-ar"></a>
 
-### شو الجديد بآخر نسخة (5.21.33)
+### شو الجديد بآخر نسخة (5.21.34)
+
+- **المهام الطويلة بتوقف بدل ما تلف.** بعد 4 محاولات ما اكتملت أو 25 دقيقة، البرنامج بيطلعلك الحالة الحقيقية بدل ما يلف على كل الموديلات (مرة ضاعت ساعة ونص على 16 فشل).
+- **الموديل الميّت بيتحط على جنب.** اللي انسحب (404) أو ما بيدعم المحادثة المتعددة بيتخطّاه البرنامج يوم كامل.
+- **الرد الفاضي بعد الأدوات بيتعاد.** بيطلب من نفس الموديل يكمّل أو يكتب الجواب النهائي (مرتين كحد أقصى) بدل ما ينحسب فشل.
+- **فشل المراجع صار ظاهر.** إذا المراجع اللي اخترتو ما اشتغل، بتشوف مين فشل وليش.
+- **وضع البناء بيمشي ورا طلبك.** إذا ذكرت اسم مشروع مسجّل غير الفعّال، بيشتغل عليه، ورسالة الرفض ما عاد تخلي الموديل يلتف عالحارس بأوامر الشِل.
+- **قراءة ملفات أحسن.** pc_read_file بيقرأ PDF وWord وExcel وPowerPoint صح، ولو النص العربي بالـPDF طلع مقلوب (ملفات التصميم) بيقولك بصراحة وبيطلب صور للصفحات.
+
+### قبلها (5.21.33)
 
 - **زر «افحص الموديلات» يدوي.** بيجرّب موديلاتك اللي إلها مفتاح بالاختبار الكامل وبيقلّك مين مؤهّل يكون ماستر ومين لا، مع السبب (مفتاح منتهي، الحصة خلصت، بطيء كتير). بيشتغل بس لما تضغطو، والموديلات المحلية ما بتنفحص ولا بتنختار لحالها.
 - **الموديل الميّت بيتحط على جنب.** اللي ما عندو رصيد (402) أو مفتاحو غلط (401) بيتخطّاه البرنامج فترة بدل ما يضيّع محاولات بكل رسالة. صلّح المفتاح وفحص يدوي بيرجّعو.
@@ -446,8 +464,8 @@ and the licenses of the libraries it uses are in
 <summary><b>لينكس (أوبونتو / ديبيان)</b></summary>
 
 1. نزّل ملف `.deb` من صفحة الإصدارات.
-2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.33-linux.deb`
-3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.33-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
+2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.34-linux.deb`
+3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.34-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
 
 </details>
 <details>

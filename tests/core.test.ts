@@ -1450,3 +1450,30 @@ test('custom order: a model that failed the scan goes last among equals, a faste
   const scan = (id: string) => ({ x: { error: '429' }, y: { qualified: true, avgMs: 9000 }, z: { qualified: true, avgMs: 2000 } } as Record<string, { error?: string; qualified?: boolean; avgMs?: number }>)[id]
   assert.deepEqual(orderCustom(list, 'light', scan).map((q) => q.id), ['z', 'y', 'x'])
 })
+
+// ---- 5.21.34: models that are gone are set aside
+test('model health: a model that is no longer available or has no multi-turn is blocked for a day', () => {
+  const cases: [string, string][] = [
+    ['t-gone', '404 This model models/gemini-2.5-pro is no longer available to new users. Please update your code to use a newer model'],
+    ['t-multi', '400 {"error":{"code":400,"message":"Multiturn chat is not enabled for this model"}}'],
+    ['t-nf', "404 models/gemini-x is not found for API version v1beta, or is not supported for generateContent"]
+  ]
+  for (const [id, msg] of cases) {
+    noteModelFailure(id, msg)
+    assert.equal(modelBlockReason(id), 'blocked', id)
+    clearModelBlock(id)
+  }
+  noteModelFailure('t-net', 'ECONNRESET socket hang up')
+  assert.equal(modelBlockReason('t-net'), null)
+})
+
+// ---- 5.21.34: scrambled Arabic PDF text is refused
+import { looksScrambledArabic } from '../src/tools/file-tools'
+
+test('pdf text: reversed Arabic split into one-letter lines is flagged, normal text is not', () => {
+  const bad = ['ة', 'ّ', 'م', 'ُ', 'ل', 'ةقباسلا تلايلحتلا؟ة', 'ّ', 'م', 'ُ', 'ل لمعت فيك', 'مويلا ةعفد', '24', 'ظافتحلال ١٨'].join('\n')
+  assert.equal(looksScrambledArabic(bad), true)
+  const good = ['مرحبا بكم في التطبيق', 'هذا نص عادي مكتوب بشكل صحيح', 'يحتوي على عدة أسطر طويلة', 'ولا يوجد فيه أحرف مفردة', 'السطر الخامس هنا', 'السطر السادس هنا', 'السطر السابع هنا', 'السطر الثامن هنا'].join('\n')
+  assert.equal(looksScrambledArabic(good), false)
+  assert.equal(looksScrambledArabic('plain english text\nsecond line'), false)
+})

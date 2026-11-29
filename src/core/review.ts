@@ -1,4 +1,5 @@
 import { reviewVerdict } from './build-guards'
+import { noteModelFailure } from './model-health'
 import { emitAgent } from './progress'
 import { runClaudeAgent, runCodexAgent, runGeminiAgent, codexModelOf, CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, ENGINE_ORDER, type AgentResult } from './cli-agent'
 import OpenAI from 'openai'
@@ -91,7 +92,7 @@ export function redoNote(rv: { text: string }): string {
   return '\n\n[REVIEWER REJECTED YOUR PREVIOUS ATTEMPT. Redo the task correctly now and actually run the tools.]\n' + (redo ?? '') + '\n' + high
 }
 
-export type ReviewOutcome = { reviewer: string; independent: boolean; text: string; findings: number; high: number; medium: number; verdict: 'PASS' | 'FAIL' | 'UNKNOWN' }
+export type ReviewOutcome = { reviewer: string; independent: boolean; text: string; findings: number; high: number; medium: number; verdict: 'PASS' | 'FAIL' | 'UNKNOWN'; skipped?: string[] }
 
 function parse(text: string): { findings: number; high: number; medium: number; verdict: 'PASS' | 'FAIL' | 'UNKNOWN' } {
   return reviewVerdict(text)
@@ -125,14 +126,19 @@ export async function independentReview(author: string, task: string, authorSumm
   const ordered = [...preferred, ...others.filter((e) => !isWeakRev(e) && !preferred.includes(e)), ...sameFamStrong, ...others.filter((e) => isWeakRev(e) && !preferred.includes(e))]
   const candidates = [...new Set([...ordered, author])]
   const body = 'TASK GIVEN TO THE AUTHOR:\n' + task.slice(0, 3000) + '\n\nAUTHOR\'S OWN FINAL SUMMARY (unverified claims):\n' + authorSummary.slice(0, 4000) + (c.trace ? '\n\nTOOL TRACE (real commands and outputs, oldest first):\n' + c.trace : '\n\nTOOL TRACE: none recorded.') + (c.cwd ? '\n\nPROJECT FOLDER (your working directory; write REVIEW-AUTO.md ONLY inside this exact folder, never in any other folder): ' + c.cwd : '')
+  const skipped: string[] = []
+  const nameOf = (e: string): string => (e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e : e)
   for (const eng of candidates) {
     try {
       c.emit('مراجعة مستقلة بواسطة: ' + eng)
       const r = await runOn(eng, body, REVIEW_SYS, c, 'مراجع')
       const p = parse(r.text)
-      return { reviewer: eng, independent: family(eng) !== family(author), text: r.text, ...p }
+      return { reviewer: eng, independent: family(eng) !== family(author), text: r.text, ...p, ...(skipped.length ? { skipped } : {}) }
     } catch (e) {
       if (c.signal?.aborted) throw e
+      const msg = e instanceof Error ? e.message : String(e)
+      noteModelFailure(eng, msg)
+      skipped.push(nameOf(eng) + ': ' + msg.replace(/\s+/g, ' ').slice(0, 80))
     }
   }
   return null

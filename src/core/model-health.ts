@@ -38,6 +38,10 @@ export function noteModelFailure(model: string, message: string): void {
   } else if (/only available on agentic harness|No endpoints found|model not found|is not a valid model/i.test(message)) {
     h.blocked[model] = Date.now() + 24 * 3600 * 1000
     changed = true
+  } else if (/no longer available to new users|is not found for API version|not supported for generateContent|Multiturn chat is not enabled|model_not_found|The model .{0,80} does not exist/i.test(message)) {
+    // 5.21.34: the model is gone or cannot hold a conversation: skip it for 24h instead of failing on it in every request.
+    h.blocked[model] = Date.now() + 24 * 3600 * 1000
+    changed = true
   }
   if (changed) writeJson(FILE, h)
 }
@@ -96,7 +100,7 @@ export function blockNote(model: string): string {
   const why = modelBlockReason(model)
   if (why === 'rate-limited') return 'محدود مؤقتاً (429)، رح يتجرّب لاحقاً'
   if (why === 'free-daily-limit') return 'خلص حد المجاني اليومي'
-  if (why === 'blocked') return 'محجوب مؤقتاً بسبب فشل سابق (اشتراك أو رصيد أو مفتاح). اضغط «جرّب الماستر المختار» بعد ما تصلحو'
+  if (why === 'blocked') return 'محجوب مؤقتاً بسبب فشل سابق (اشتراك أو رصيد أو مفتاح، أو الموديل انسحب/ما بيدعم المحادثة). اضغط «جرّب الماستر المختار» بعد ما تصلحو'
   return ''
 }
 
