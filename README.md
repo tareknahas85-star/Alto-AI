@@ -33,14 +33,14 @@
 |---|---|
 | ▶️ **Full walkthrough · الشرح الكامل** (3 min · 3 دقايق) | [Watch · شوف](https://youtu.be/1pAgZwKZ9tk) |
 | 📺 **Feature by feature · ميزة بميزة** (9 short episodes · 9 حلقات قصيرة) | [Playlist · القائمة](https://www.youtube.com/playlist?list=PLcNiveD7O_pU) |
-| 🚀 **What's new in 5.21.34 · شو الجديد بـ 5.21.34** | [Changelog · السجل](CHANGELOG.md) |
+| 🚀 **What's new in 5.21.35 · شو الجديد بـ 5.21.35** | [Changelog · السجل](CHANGELOG.md) |
 | 🔔 **Channel · القناة** | [TaNa Lab on YouTube](https://www.youtube.com/@tanalabtech) |
 
 ## Download · التحميل
 
 | | 📘 Guide · الدليل | Windows | Linux / Ubuntu | Android |
 |---|---|---|---|---|
-| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.34-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.34/Alto-AI-5.21.34-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.34/Alto-AI-5.21.34-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
+| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.35-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.35/Alto-AI-5.21.35-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.35/Alto-AI-5.21.35-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
 
 📘 **Start here:** the interactive guide is one HTML file that works offline on any device. Download it and open it in any browser.
 📘 **ابدأ من هون:** الدليل التفاعلي ملف واحد بيشتغل بلا نت على أي جهاز. نزّلو وافتحو بأي متصفح.
@@ -67,7 +67,12 @@ or build it yourself. The Windows installer is not signed, so the first time
 Windows SmartScreen shows a warning: press **More info**, then **Run anyway**.
 Every release has a `SHA256SUMS.txt` file so you can check your download.
 
-### What's new in 5.21.34
+### What's new in 5.21.35
+
+- **Build-mode guard respects your pick.** A model you choose by hand in the Model list now passes the guard like the chosen Executor (names containing free/flash used to be blocked even when they support tools).
+- **Empty first turns are retried.** An empty reply before any tool is used is retried up to twice instead of stopping the request, and the finish reason is logged to router.log.
+
+### Earlier: 5.21.34
 
 - **Long tasks stop instead of looping.** After 4 attempts that ended unfinished, or 25 minutes, the app reports the real state instead of walking the whole model list (one run lost 85 minutes to 16 failures).
 - **Dead models are set aside.** A model that was withdrawn (404 "no longer available") or cannot hold a conversation ("Multiturn chat is not enabled") is skipped for a day.
@@ -387,7 +392,12 @@ and the licenses of the libraries it uses are in
 
 <a id="whatsnew-ar"></a>
 
-### شو الجديد بآخر نسخة (5.21.34)
+### شو الجديد بآخر نسخة (5.21.35)
+
+- **حارس البناء بيحترم اختيارك.** الموديل اللي بتختارو بإيدك من قائمة «الموديل» بيتخطّى الحارس متل «المنفّذ» (كان اسم فيه free أو flash يتحجب حتى لو بيدعم الأدوات).
+- **الرد الفاضي من أول خطوة بيتعاد.** بدل ما يوقف الطلب بيعيد مرتين، وسبب الفاضي بينكتب بـ router.log.
+
+### قبلها (5.21.34)
 
 - **المهام الطويلة بتوقف بدل ما تلف.** بعد 4 محاولات ما اكتملت أو 25 دقيقة، البرنامج بيطلعلك الحالة الحقيقية بدل ما يلف على كل الموديلات (مرة ضاعت ساعة ونص على 16 فشل).
 - **الموديل الميّت بيتحط على جنب.** اللي انسحب (404) أو ما بيدعم المحادثة المتعددة بيتخطّاه البرنامج يوم كامل.
@@ -464,8 +474,8 @@ and the licenses of the libraries it uses are in
 <summary><b>لينكس (أوبونتو / ديبيان)</b></summary>
 
 1. نزّل ملف `.deb` من صفحة الإصدارات.
-2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.34-linux.deb`
-3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.34-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
+2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.35-linux.deb`
+3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.35-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
 
 </details>
 <details>
