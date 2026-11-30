@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 export function ComputerPanel() {
-  const [st, setSt] = useState<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>({ enabled: false, sessionAllowed: false, autoApprove: true, fullAccess: false })
+  const [st, setSt] = useState<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>({ enabled: false, sessionAllowed: false, autoApprove: true, fullAccess: false })
 
   const [apps, setApps] = useState<{ defaults: string[]; extra: string[] }>({ defaults: [], extra: [] })
   const [newApp, setNewApp] = useState('')
@@ -68,6 +68,14 @@ export function ComputerPanel() {
               إلغاء موافقة الجلسة
             </button>
           )}
+        </div>
+      )}
+      {(st.alwaysAllow?.length ?? 0) > 0 && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <span>موافق عليها دايماً (ما بنسألك عنها): {st.alwaysAllow?.join('، ')}</span>
+          <button onClick={async () => setSt(await window.api.computer.clearAlways())} className="shrink-0 rounded border border-amber-400 px-2 py-1 text-xs hover:bg-amber-100">
+            رجّع السؤال عنها
+          </button>
         </div>
       )}
       <div className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-gray-800">

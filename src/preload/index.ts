@@ -16,6 +16,8 @@ const api = {
     ipcRenderer.invoke('chat:send', userInput, history, opts),
   retryChat: (opts: ChatOpts): Promise<ChatResult> => ipcRenderer.invoke('chat:retry', opts),
   cancelChat: (tabId: string): Promise<boolean> => ipcRenderer.invoke('chat:cancel', tabId),
+  injectChat: (tabId: string, text: string): Promise<boolean> => ipcRenderer.invoke('chat:inject', tabId, text),
+  takeLeftover: (tabId: string): Promise<string[]> => ipcRenderer.invoke('chat:takeLeftover', tabId),
   modelPicker: (): Promise<{ value: string; label: string; tier: string }[]> => ipcRenderer.invoke('models:picker'),
   roleCandidates: (): Promise<{ value: string; label: string; tier: string }[]> => ipcRenderer.invoke('roles:candidates'),
   media: {
@@ -72,7 +74,8 @@ const api = {
     refresh: (): Promise<string[]> => ipcRenderer.invoke('apinex:refresh')
   },
   computer: {
-    get: (): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean }> => ipcRenderer.invoke('computer:get'),
+    get: (): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; alwaysAllow?: string[] }> => ipcRenderer.invoke('computer:get'),
+    clearAlways: (): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }> => ipcRenderer.invoke('computer:clearAlways'),
     set: (on: boolean): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean }> => ipcRenderer.invoke('computer:set', on),
     reset: (): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean }> => ipcRenderer.invoke('computer:reset'),
     setAuto: (on: boolean): Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }> => ipcRenderer.invoke('computer:setAuto', on),

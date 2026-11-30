@@ -45,7 +45,7 @@ import { recordTurn as recordLearning } from '../core/learning'
 import { needsFreshInfo, needsLocation } from '../core/guidance'
 import { memoryPrompt } from '../core/memory'
 import { autoMemory } from '../core/auto-memory'
-import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode } from '../core/progress'
+import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode, pushInjection, takeLeftover } from '../core/progress'
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
@@ -417,6 +417,8 @@ export function registerIpcHandlers(): void {
     return runChat(event.sender, userMsg, false, history, tabOf(opts))
   })
   ipcMain.handle('chat:retry', (event, opts?: unknown) => runChat(event.sender, '', true, undefined, tabOf(opts)))
+  ipcMain.handle('chat:inject', (_e, tabId: unknown, text: unknown) => (typeof tabId === 'string' && typeof text === 'string' ? pushInjection(tabId || 'default', text) : false))
+  ipcMain.handle('chat:takeLeftover', (_e, tabId: unknown) => takeLeftover(typeof tabId === 'string' && tabId ? tabId : 'default'))
   ipcMain.handle('chat:cancel', (_e, tabId?: unknown) => {
     cancelRun(typeof tabId === 'string' && tabId ? tabId : 'default')
     return true

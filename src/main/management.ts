@@ -28,7 +28,7 @@ import {
   ollamaState,
   pullModel
 } from '../core/ollama'
-import { computerState, resetComputerSession, setAutoApprove, setComputerEnabled, setFullAccess } from '../computer/control'
+import { clearAlwaysAllow, computerState, resetComputerSession, setAutoApprove, setComputerEnabled, setFullAccess } from '../computer/control'
 import { addSchedule, listSchedules, removeSchedule, runScheduleNow, runningSchedules, updateSchedule } from '../core/scheduler'
 import { importServers, parseAny, scanSources } from '../mcp/import'
 import { importPlugins, scanPlugins } from '../mcp/plugins'
@@ -569,6 +569,10 @@ export function registerManagementHandlers(): void {
   ipcMain.handle('plugins:import', (_e, ids: unknown) => importPlugins(Array.isArray(ids) ? ids.map(String) : []))
   ipcMain.handle('mcp:parse', (_e, text: unknown) => parseAny(String(text ?? '')))
   ipcMain.handle('mcp:import', (_e, servers: unknown) => importServers(Array.isArray(servers) ? (servers as never[]) : []))
+  ipcMain.handle('computer:clearAlways', () => {
+    clearAlwaysAllow()
+    return computerState()
+  })
   ipcMain.handle('computer:setAuto', (_e, on: unknown) => {
     setAutoApprove(on === true)
     return computerState()
