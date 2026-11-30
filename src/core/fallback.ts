@@ -595,6 +595,7 @@ async function executeWithFallbackInner(
       let content = ''
       let capHit = true
       let emptyNudges = 0
+  let lengthNudges = 0
       const calls_: { name: string; key: string; out: string }[] = []
       const pcMode = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
       const attemptStart = Date.now()
@@ -626,7 +627,7 @@ async function executeWithFallbackInner(
                   { role: 'user', content: userInput + p }
                 ],
                 temperature: 0.4,
-                max_tokens: 4000
+                max_tokens: pcMode ? 8192 : 4000
               })
               gen += Date.now() - t1
               if (c.usage) {
@@ -669,7 +670,8 @@ async function executeWithFallbackInner(
             model: modelId,
             messages,
             temperature: 0.7,
-            max_tokens: 4000,
+            // 5.21.36: build mode writes whole files; 4000 tokens cut the reply mid-file (finish=length) and left it empty.
+            max_tokens: pcMode ? 8192 : 4000,
             ...(useTools && toolset ? { tools: toolset.defs } : {})
           })
         } catch (err) {
@@ -716,6 +718,15 @@ async function executeWithFallbackInner(
           // Android screenshot taken by a tool this round: attach it so the model can see the screen.
           const shot = takePendingImage()
           if (shot) messages.push({ role: 'user', content: [{ type: 'text', text: 'Current Android screen:' }, { type: 'image_url', image_url: { url: shot } }] })
+          continue
+        }
+        // 5.21.36: the reply was cut by the length limit (finish=length): tell the model to work in smaller steps instead of burning the model.
+        if (useTools && lengthNudges < 4 && completion.choices[0]?.finish_reason === 'length' && !calls.length) {
+          lengthNudges++
+          try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: الرد انقطع بسبب الطول (finish=length, أدوات=' + calls_.length + ', محاولة ' + lengthNudges + ')\n') } catch { /* السجل اختياري */ }
+          emitProgress('الرد انقطع من الطول، عم أطلب منو يكتب على دفعات أصغر')
+          if ((msg?.content ?? '').trim()) messages.push({ role: 'assistant', content: msg?.content ?? '' })
+          messages.push({ role: 'user', content: 'Your last reply was cut off by the output length limit, so nothing from it was saved. Continue the task in SMALLER steps: write each file in pieces of at most ~150 lines (create the file with the first piece, then append the next pieces with your tools), run commands separately, and never put a whole large file in one reply. Do not repeat work that already succeeded: check with your tools what exists, then continue.' })
           continue
         }
         if (useTools && emptyNudges < 2 && !(msg?.content ?? '').trim()) {
