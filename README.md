@@ -33,14 +33,14 @@
 |---|---|
 | ▶️ **Full walkthrough · الشرح الكامل** (3 min · 3 دقايق) | [Watch · شوف](https://youtu.be/1pAgZwKZ9tk) |
 | 📺 **Feature by feature · ميزة بميزة** (9 short episodes · 9 حلقات قصيرة) | [Playlist · القائمة](https://www.youtube.com/playlist?list=PLcNiveD7O_pU) |
-| 🚀 **What's new in 5.21.38 · شو الجديد بـ 5.21.38** | [Changelog · السجل](CHANGELOG.md) |
+| 🚀 **What's new in 5.21.39 · شو الجديد بـ 5.21.39** | [Changelog · السجل](CHANGELOG.md) |
 | 🔔 **Channel · القناة** | [TaNa Lab on YouTube](https://www.youtube.com/@tanalabtech) |
 
 ## Download · التحميل
 
 | | 📘 Guide · الدليل | Windows | Linux / Ubuntu | Android |
 |---|---|---|---|---|
-| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.36-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.38-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.38-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
+| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.36-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.39-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.39-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
 
 📘 **Start here:** the interactive guide is one HTML file that works offline on any device. Download it and open it in any browser.
 📘 **ابدأ من هون:** الدليل التفاعلي ملف واحد بيشتغل بلا نت على أي جهاز. نزّلو وافتحو بأي متصفح.
@@ -67,7 +67,11 @@ or build it yourself. The Windows installer is not signed, so the first time
 Windows SmartScreen shows a warning: press **More info**, then **Run anyway**.
 Every release has a `SHA256SUMS.txt` file so you can check your download.
 
-### What's new in 5.21.38
+### What's new in 5.21.39
+
+- **A message sent "now" mid-run is no longer lost when the task moves to another model.** It stays attached to the task for every later attempt.
+
+### What's new in 5.21.38 (previous)
 
 - **Send a message while a task is running.** Type and press Enter (or the arrow next to the red stop button) and pick: *send it now* (the running task reads it on its next round and keeps going, nothing is stopped) or *wait until it finishes* (queued, sent automatically; each queued message can be removed). Stopping the task pauses the queue.
 - **"Always" on sensitive confirmations.** The confirmation dialog for dangerous commands now has *confirm and always allow this kind*. It is remembered, and you can reset it in the computer-control settings. Disk and power operations never get an "always".
@@ -407,7 +411,11 @@ and the licenses of the libraries it uses are in
 
 <a id="whatsnew-ar"></a>
 
-### شو الجديد بآخر نسخة (5.21.38)
+### شو الجديد بآخر نسخة (5.21.39)
+
+- **الرسالة اللي بتبعتها «دغري» أثناء الشغل ما عادت تضيع** إذا انتقل الشغل لموديل تاني بعد فشل الأول. بتضل مع المهمة بكل المحاولات.
+
+### شو الجديد بالنسخة يلي قبلها (5.21.38)
 
 - **ابعت رسالة وإنت الشغل ماشي.** اكتب واضغط Enter (أو السهم جنب المربع الأحمر) واختار: «ابعتو دغري» والموديل بياخدها بأول جولة جاية وبيكمّل بدون ما ينوقف شي، أو «استنّى يخلص الشغّال» وبتنبعت لحالها (وبتقدر تمسح أي رسالة بالطابور). إذا وقّفت الشغل الطابور بيتوقف.
 - **«دايماً» بتأكيدات الأوامر الحساسة.** نافذة التأكيد صار فيها «تأكيد ودايماً لهالنوع». بيتحفظ وبتقدر ترجّع السؤال من إعدادات التحكم بالجهاز. الأقراص والطاقة ما إلها «دايماً».
@@ -504,8 +512,8 @@ and the licenses of the libraries it uses are in
 <summary><b>لينكس (أوبونتو / ديبيان)</b></summary>
 
 1. نزّل ملف `.deb` من صفحة الإصدارات.
-2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.38-linux.deb`
-3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.38-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
+2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.39-linux.deb`
+3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.39-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
 
 </details>
 <details>

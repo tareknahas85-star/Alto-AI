@@ -13,7 +13,7 @@ import { refuseDowngrade, STRONG_WAIT_MAX_SEC, strongRequiredFor } from './stron
 import { notePinOutcome } from './free-pin'
 import type { Analysis } from './master'
 import type { Toolset } from '../mcp/runtime'
-import { emitProgress, emitStream, emitAgent, currentSignal, currentMode, runMasterOn, addStage, takeInjections } from './progress'
+import { emitProgress, emitStream, emitAgent, currentSignal, currentMode, runMasterOn, addStage, takeInjections, injectedSoFar } from './progress'
 import { rotateLogFile } from './log-rotate'
 import { buildProject, setRunProject } from './workspace'
 import { quarantineEmptyFragments, appendRunLog } from './run-report'
@@ -589,7 +589,7 @@ async function executeWithFallbackInner(
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
         { role: 'system', content: baseSystem + capabilityBlock(model, toolset, toolsRejected) + `\n\nIDENTITY (set by the app, authoritative): this turn you are running as the model "${modelId}" inside the Alto AI app. If asked which model you are, answer with exactly this name. Never claim to be another model or company, and do not guess your identity from files or logs.` },
         ...history.map((h) => ({ role: h.role, content: h.content }) as OpenAI.Chat.ChatCompletionMessageParam),
-        { role: 'user', content: userInput }
+        { role: 'user', content: userInput + (injectedSoFar().length ? '\n\n[ADDITIONAL INSTRUCTIONS THE USER SENT WHILE THIS TASK WAS RUNNING. They are part of the task, do them too]\n' + injectedSoFar().join('\n---\n') : '') }
       ]
       let useTools = !!toolset?.defs.length && !toolsRejected
       let content = ''
