@@ -1477,3 +1477,18 @@ test('pdf text: reversed Arabic split into one-letter lines is flagged, normal t
   assert.equal(looksScrambledArabic(good), false)
   assert.equal(looksScrambledArabic('plain english text\nsecond line'), false)
 })
+
+test('review trace: early file edits and builds stay visible beyond the last 25 calls, plain reads from the old part are dropped', async () => {
+  const { traceOf } = await import('../src/core/review')
+  const calls: { key: string; out: string }[] = []
+  calls.push({ key: 'pc_run{"command":"node -e \\"fs.writeFileSync(\'renderer.js\',x)\\""}', out: 'written 54618 bytes' })
+  for (let i = 0; i < 40; i++) calls.push({ key: 'pc_read_file{"path":"a' + i + '.txt"}', out: 'content ' + i })
+  calls.push({ key: 'pc_run{"command":"npm run test:smoke"}', out: 'ALL SMOKE TESTS PASSED' })
+  for (let i = 0; i < 3; i++) calls.push({ key: 'pc_list_dir{"path":"b' + i + '"}', out: 'ok' })
+  const tr = traceOf(calls)
+  assert.match(tr, /45 tool calls in total/)
+  assert.ok(tr.includes('writeFileSync'), 'early node -e edit must be kept')
+  assert.ok(tr.includes('ALL SMOKE TESTS PASSED'))
+  assert.ok(!tr.includes('a5.txt'), 'old plain reads are dropped')
+  assert.equal(traceOf([]), '')
+})
