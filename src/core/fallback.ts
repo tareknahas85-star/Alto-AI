@@ -598,8 +598,21 @@ async function executeWithFallbackInner(
   let lengthNudges = 0
       const calls_: { name: string; key: string; out: string }[] = []
       const pcMode = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
-      const attemptStart = Date.now()
+      let attemptStart = Date.now()
+      let resumes = 0
       for (let round = 0; round < (pcMode ? 40 : 8); round++) {
+        // 5.21.37: build mode used to stop dead when the batch ran out of rounds or time (user had to type "continue"). Now it resumes by itself up to 2 times from the current state.
+        if (pcMode && useTools && calls_.length && resumes < 2 && (round >= 39 || Date.now() - attemptStart > 15 * 60 * 1000)) {
+          resumes++
+          round = 0
+          attemptStart = Date.now()
+          emitProgress('خلصت جولات/وقت هالدفعة، عم كمّل تلقائياً من وين وقفت (' + resumes + '/2)')
+          try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: كمّل تلقائياً بعد نهاية الدفعة (' + resumes + '/2, أدوات=' + calls_.length + ')\n') } catch { /* ignore */ }
+          for (const m of messages) {
+            if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 1500) m.content = m.content.slice(0, 700) + ' …[shortened by the app to save context]… ' + m.content.slice(-500)
+          }
+          messages.push({ role: 'user', content: '[APP: the step/time budget of this batch ended. Continue from the CURRENT state and do NOT redo finished work. First check what already exists (files, builds, test results), then finish the remaining items of the original request, verify them with tools, and give the final honest summary.]' })
+        }
         if (pcMode && Date.now() - attemptStart > 15 * 60 * 1000) {
           emitProgress('وصلنا للحد الزمني (15 دقيقة) لهالمحاولة، بوقّف وبعطيك التقرير')
           break
