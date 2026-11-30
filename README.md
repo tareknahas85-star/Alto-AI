@@ -33,14 +33,14 @@
 |---|---|
 | ▶️ **Full walkthrough · الشرح الكامل** (3 min · 3 دقايق) | [Watch · شوف](https://youtu.be/1pAgZwKZ9tk) |
 | 📺 **Feature by feature · ميزة بميزة** (9 short episodes · 9 حلقات قصيرة) | [Playlist · القائمة](https://www.youtube.com/playlist?list=PLcNiveD7O_pU) |
-| 🚀 **What's new in 5.21.36 · شو الجديد بـ 5.21.36** | [Changelog · السجل](CHANGELOG.md) |
+| 🚀 **What's new in 5.21.37 · شو الجديد بـ 5.21.37** | [Changelog · السجل](CHANGELOG.md) |
 | 🔔 **Channel · القناة** | [TaNa Lab on YouTube](https://www.youtube.com/@tanalabtech) |
 
 ## Download · التحميل
 
 | | 📘 Guide · الدليل | Windows | Linux / Ubuntu | Android |
 |---|---|---|---|---|
-| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.36-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.36-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.36-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
+| **Latest · آخر نسخة** | [⬇️ Interactive guide · الدليل التفاعلي](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-Guide.html) | [⬇️ Installer · المثبّت](https://github.com/tareknahas85-star/Alto-AI/releases/latest/download/Alto-AI-5.21.36-windows-setup.exe) | [⬇️ .deb](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.37-linux.deb) · [⬇️ AppImage](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.36/Alto-AI-5.21.37-linux.AppImage) | [⬇️ APK](https://github.com/tareknahas85-star/Alto-AI/releases/download/v5.21.9/Alto-AI-5.21.12-android.apk) |
 
 📘 **Start here:** the interactive guide is one HTML file that works offline on any device. Download it and open it in any browser.
 📘 **ابدأ من هون:** الدليل التفاعلي ملف واحد بيشتغل بلا نت على أي جهاز. نزّلو وافتحو بأي متصفح.
@@ -67,7 +67,12 @@ or build it yourself. The Windows installer is not signed, so the first time
 Windows SmartScreen shows a warning: press **More info**, then **Run anyway**.
 Every release has a `SHA256SUMS.txt` file so you can check your download.
 
-### What's new in 5.21.36
+### What's new in 5.21.37
+
+- **The reviewer sees every real edit.** It used to get only the last 25 tool calls, so earlier edits (especially made through node/PowerShell scripts) were invisible and good work was rejected with "no TOOL TRACE". It now gets the last 12 calls in full plus every earlier call that changed files, built or tested (shortened), with a header giving the total count.
+- **Build mode resumes by itself.** When a batch runs out of rounds (40) or time (15 min) the app continues from the current state up to 2 times instead of stopping and waiting for you to type "continue".
+
+### What's new in 5.21.36 (previous)
 
 - **Long replies no longer die in build mode.** The output cap in tool mode was 4000 tokens, so a model writing a big file got cut off (finish=length) and returned an empty turn. The cap is now 8192 in project-build mode.
 - **Cut-off replies are continued in smaller steps.** Instead of counting it as a failure and burning another model, the app asks the same model to write files in pieces of about 150 lines and logs the reason to router.log.
@@ -397,7 +402,12 @@ and the licenses of the libraries it uses are in
 
 <a id="whatsnew-ar"></a>
 
-### شو الجديد بآخر نسخة (5.21.36)
+### شو الجديد بآخر نسخة (5.21.37)
+
+- **المراجع صار يشوف كل التعديلات الفعلية.** كان ياخد بس آخر 25 أداة، فالتعديلات القديمة (خصوصاً يلي انعملت بسكربتات node/PowerShell) ما كانت تبين ويرفض شغل سليم. هلأ بياخد آخر 12 أداة كاملة مع كل أداة أقدم عدّلت ملفات أو بنت أو اختبرت (مختصرة) وسطر بيقلو العدد الكلي.
+- **بناء المشروع بيكمّل لحالو.** لما تخلص جولات الدفعة (40) أو وقتها (15 دقيقة) البرنامج بيكمّل من الحالة الحالية لحد مرتين بدل ما يوقف وتكتبلو «كمّل».
+
+### شو الجديد بالنسخة يلي قبلها (5.21.36)
 
 - **الرد الطويل ما عاد يموت ببناء المشروع.** سقف طول الرد بوضع الأدوات كان 4000 توكن، فالموديل وهو عم يكتب ملف كبير كان ينقطع رده ويطلع فاضي. صار السقف 8192 بوضع بناء المشروع.
 - **الرد المقطوع بيكمّل بدفعات أصغر.** بدل ما يتحسب فشل ويحرق موديل جديد، البرنامج بيطلب من نفس الموديل يكتب الملف على أجزاء (حوالي 150 سطر) وبيسجّل السبب بـ router.log.
@@ -484,8 +494,8 @@ and the licenses of the libraries it uses are in
 <summary><b>لينكس (أوبونتو / ديبيان)</b></summary>
 
 1. نزّل ملف `.deb` من صفحة الإصدارات.
-2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.36-linux.deb`
-3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.36-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
+2. ثبّتو: دبل كليك عليه، أو من التيرمينال اكتب: `sudo apt install ./Alto-AI-5.21.37-linux.deb`
+3. بديل: ملف `AppImage`. اعطيه صلاحية التشغيل بـ `chmod +x Alto-AI-5.21.37-linux.AppImage` وبعدين شغّلو. على أوبونتو 24.04 أضف `--no-sandbox` بآخر الأمر.
 
 </details>
 <details>

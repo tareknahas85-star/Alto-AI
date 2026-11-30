@@ -81,8 +81,15 @@ export function masterReviewer(): string | undefined {
 /** سجل الأدوات الفعلي (أوامر + نواتجها) كدليل للمراجع. */
 export function traceOf(calls?: { key: string; out: string }[]): string {
   if (!calls?.length) return ''
-  const one = (x: { key: string; out: string }): string => { const o = x.out.replace(/\s+/g, ' '); return x.key.slice(0, 220) + ' => ' + o.slice(0, 1500) + (o.length > 1500 ? ' …[cut by the app for length, NOT by the executor]' : '') }
-  return calls.slice(-25).map(one).join('\n---\n').slice(-14000)
+  // 5.21.37: the reviewer used to see only the LAST 25 calls, so edits made earlier (often via node -e / PowerShell scripts) were invisible and it failed good work with "no TOOL TRACE". Now: the last 12 calls in full + every earlier call that changed something (write/edit/build/test/install) shortened, in order, with a header counting them.
+  const CHANGE = /pc_write|write_file|pc_edit|edit_file|append|Set-Content|Out-File|Add-Content|WriteAllText|writeFileSync|node\s+(-e|--eval)|New-Item|Copy-Item|Move-Item|Rename-Item|Remove-Item|npm\s|npx\s|electron-builder|msbuild|gradle|dotnet|pip\s|git\s|python|pytest|test|smoke|build/i
+  const tail = Math.min(12, calls.length)
+  const headCalls = calls.slice(0, calls.length - tail)
+  const changing = headCalls.map((c, i) => ({ c, i })).filter((x) => CHANGE.test(x.c.key)).slice(-30)
+  const fmt = (x: { key: string; out: string }, lim: number): string => { const o = x.out.replace(/\s+/g, ' '); return x.key.slice(0, 260) + ' => ' + o.slice(0, lim) + (o.length > lim ? ' …[cut by the app for length, NOT by the executor]' : '') }
+  const head = '[TRACE NOTE: the run made ' + calls.length + ' tool calls in total; shown below: ' + changing.length + ' earlier calls that changed files / built / tested (shortened) + the last ' + tail + ' calls. Edits made through scripts (node -e, PowerShell) count as real edits when the output shows success.]'
+  const body = [...changing.map((x) => fmt(x.c, 500)), ...calls.slice(-tail).map((x) => fmt(x, 1200))].join('\n---\n')
+  return (head + '\n' + body).slice(-16000)
 }
 
 /** تعليمات الإعادة للمنفّذ من حكم المراجع. */
