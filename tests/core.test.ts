@@ -1493,7 +1493,7 @@ test('review trace: early file edits and builds stay visible beyond the last 25 
   assert.equal(traceOf([]), '')
 })
 test('mid-run messages: injected text is read once by the running task, an unread one is handed back after the run ends', async () => {
-  const { runInContext, pushInjection, takeInjections, takeLeftover } = await import('../src/core/progress')
+  const { runInContext, pushInjection, takeInjections, takeLeftover, injectedSoFar } = await import('../src/core/progress')
   assert.equal(pushInjection('tabX', 'no run yet'), false)
   let seen: string[] = []
   await runInContext('tabX', { kind: 'free' }, () => undefined, () => undefined, async () => {

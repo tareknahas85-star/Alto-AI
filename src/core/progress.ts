@@ -7,7 +7,7 @@ type StreamSink = (kind: 'chunk' | 'reset', text?: string) => void
 // How the user wants this run to pick models: free chain only, free+paid chain, or one explicit model.
 export type RunMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
 
-type Ctx = { tabId?: string; progress: Sink; stream: StreamSink; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
+type Ctx = { injectedLog?: string[]; tabId?: string; progress: Sink; stream: StreamSink; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
 
 // Every chat request runs inside its own async context, so several tabs can work in parallel
 // without sharing progress/stream sinks, cancel signals or the model mode.
@@ -22,12 +22,16 @@ export const pushInjection = (tabId: string, text: string): boolean => {
   return true
 }
 export const takeInjections = (): string[] => {
-  const id = als.getStore()?.tabId
-  if (!id) return []
+  const c = als.getStore()
+  const id = c?.tabId
+  if (!c || !id) return []
   const l = injections.get(id) ?? []
   injections.delete(id)
+  if (l.length) (c.injectedLog ??= []).push(...l)
   return l
 }
+// كل الرسائل اللي وصلت أثناء هالشغل (حتى لو انتقل الشغل لموديل تاني، ما بتضيع).
+export const injectedSoFar = (): string[] => als.getStore()?.injectedLog ?? []
 export const takeLeftover = (tabId: string): string[] => {
   const l = leftovers.get(tabId) ?? []
   leftovers.delete(tabId)
