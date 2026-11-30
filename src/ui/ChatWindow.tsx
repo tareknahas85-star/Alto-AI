@@ -584,6 +584,13 @@ export function ChatWindow({
   const taRef = useRef<HTMLTextAreaElement>(null)
   const lastTypedRef = useRef('')
   const [prep, setPrep] = useState(0)
+  // 5.21.38: رسالة جديدة أثناء الشغل: ابعتها دغري للشغّال (بدون وقف) أو خلّيها بالطابور لحد ما يخلص.
+  type Pending = { typed: string; shown: string; toModel: string }
+  const [queue, setQueue] = useState<Pending[]>([])
+  const [queuePaused, setQueuePaused] = useState(false)
+  const [choice, setChoice] = useState(false)
+  const [injected, setInjected] = useState<string[]>([])
+  const injectedRef = useRef<ChatMessage[]>([])
   // voice note: record with the mic, transcribe locally (Whisper) and drop the text into the input box
   const [rec, setRec] = useState(false)
   const [media, setMedia] = useState<{ kind: 'image' | 'video' | 'audio'; prompt?: string; exclude?: string } | null>(null)
@@ -951,24 +958,78 @@ export function ChatWindow({
     setStreamText('')
     streamRef.current = ''
     lastReplyRef.current = next.length && next[next.length - 1].role === 'assistant' ? next[next.length - 1].content : ''
+    if (injectedRef.current.length) {
+      const inj = injectedRef.current
+      injectedRef.current = []
+      setInjected([])
+      const lastM = next[next.length - 1]
+      next = next !== base && lastM?.role === 'assistant' ? [...next.slice(0, -1), ...inj, lastM] : [...next, ...inj]
+    }
     setMessages(next)
     setLoading(false)
     if (next.length && next !== base) persist(next)
+    void window.api.takeLeftover(tabId).then((left) => {
+      if (left.length) setQueue((q) => [...left.map((x) => ({ typed: x, shown: x, toModel: x })), ...q])
+    })
   }
 
-  const handleSend = async (): Promise<void> => {
-    if ((!input.trim() && !atts.length) || loading || prep > 0) return
+  const buildMsg = (): Pending => {
     const typed = input.trim() ? input : 'حلل الملفات المرفقة وقلي شو فيها.'
     const shown = atts.length ? typed + '\n\n' + atts.map((a) => '📎 ' + a.path).join('\n') : typed
     const toModel = atts.length ? (typed + '\n\n[ملفات مرفقة من المستخدم]\n' + atts.map(attBlock).join('\n\n')).slice(0, 70000) : typed
-    lastTypedRef.current = typed
-    lastUserRef.current = toModel
-    const withUser = [...messages, { role: 'user' as const, content: shown, at: Date.now() }]
+    return { typed, shown, toModel }
+  }
+
+  const sendMsg = async (m: Pending): Promise<void> => {
+    lastTypedRef.current = m.typed
+    lastUserRef.current = m.toModel
+    const withUser = [...messages, { role: 'user' as const, content: m.shown, at: Date.now() }]
     setMessages(withUser)
-    setInput('')
-    setAtts([])
     await runRequest(false, withUser)
   }
+
+  const handleSend = async (): Promise<void> => {
+    if ((!input.trim() && !atts.length) || prep > 0) return
+    if (loading) {
+      setChoice(true)
+      return
+    }
+    const m = buildMsg()
+    setInput('')
+    setAtts([])
+    await sendMsg(m)
+  }
+
+  const queueIt = (): void => {
+    const m = buildMsg()
+    setQueue((q) => [...q, m])
+    setInput('')
+    setAtts([])
+    setChoice(false)
+    setQueuePaused(false)
+  }
+
+  const sendNow = async (): Promise<void> => {
+    const m = buildMsg()
+    setChoice(false)
+    const ok = await window.api.injectChat(tabId, m.toModel)
+    setInput('')
+    setAtts([])
+    if (!ok) {
+      setQueue((q) => [...q, m])
+      return
+    }
+    injectedRef.current = [...injectedRef.current, { role: 'user', content: m.shown + '\n\n_↪ انبعتت أثناء الشغل_', at: Date.now() }]
+    setInjected((x) => [...x, m.typed])
+  }
+
+  useEffect(() => {
+    if (!loading && !queuePaused && queue.length && prep === 0) {
+      const [m, ...rest] = queue
+      setQueue(rest)
+      void sendMsg(m)
+    }
+  }, [loading, queue, queuePaused]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleRetry = async (retryMode?: ChatMode, allowWeaker?: boolean): Promise<void> => {
     if (loading) return
@@ -988,6 +1049,7 @@ export function ChatWindow({
   }
 
   const handleStop = (): void => {
+    if (queue.length) setQueuePaused(true)
     void window.api.cancelChat(tabId)
   }
 
@@ -1386,14 +1448,26 @@ export function ChatWindow({
             className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm outline-none placeholder:text-muted"
           />
           {loading ? (
-            <button
-              onClick={handleStop}
-              aria-label="وقّف"
-              title="وقّف الطلب"
-              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"
-            >
-              <Square size={14} fill="currentColor" />
-            </button>
+            <>
+              {(input.trim() || atts.length > 0) && prep === 0 && (
+                <button
+                  onClick={() => setChoice(true)}
+                  aria-label="ابعت رسالة أثناء الشغل"
+                  title="ابعت رسالة أثناء الشغل (دغري أو بالطابور)"
+                  className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white"
+                >
+                  <ArrowUp size={18} />
+                </button>
+              )}
+              <button
+                onClick={handleStop}
+                aria-label="وقّف"
+                title="وقّف الطلب"
+                className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-danger text-white"
+              >
+                <Square size={14} fill="currentColor" />
+              </button>
+            </>
           ) : (
             <button
               onClick={handleSend}
@@ -1405,6 +1479,45 @@ export function ChatWindow({
             </button>
           )}
         </div>
+        {(choice || queue.length > 0 || injected.length > 0) && (
+          <div className="mt-2 flex flex-col gap-1 text-xs" dir="rtl">
+            {choice && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-outline bg-surface px-3 py-2">
+                <span>الشغّال لسا ماشي، شو بدك بهالرسالة؟</span>
+                <button onClick={() => void sendNow()} className="rounded-full bg-primary px-3 py-1 text-white">
+                  ابعتو دغري (بدون وقف)
+                </button>
+                <button onClick={queueIt} className="rounded-full border border-outline px-3 py-1 hover:bg-surface2">
+                  استنّى يخلص الشغّال
+                </button>
+                <button onClick={() => setChoice(false)} className="px-2 text-muted">
+                  إلغاء
+                </button>
+              </div>
+            )}
+            {injected.map((x, i) => (
+              <div key={'inj' + i} className="flex items-center gap-2 rounded-lg bg-surface2 px-3 py-1">
+                <Check size={12} className="text-green-600" />
+                <span className="text-muted">انبعتت للشغّال:</span>
+                <span className="flex-1 truncate">{x}</span>
+              </div>
+            ))}
+            {queue.map((q, i) => (
+              <div key={'q' + i} className="flex items-center gap-2 rounded-lg bg-surface2 px-3 py-1">
+                <span className="text-muted">بالانتظار{queuePaused ? ' (متوقف)' : ''}:</span>
+                <span className="flex-1 truncate">{q.typed}</span>
+                {queuePaused && !loading && i === 0 && (
+                  <button onClick={() => setQueuePaused(false)} className="rounded-full border border-outline px-2 py-0.5 hover:bg-surface">
+                    كمّل الطابور
+                  </button>
+                )}
+                <button onClick={() => setQueue((qq) => qq.filter((_, j) => j !== i))} aria-label="إلغاء" className="text-muted hover:text-danger">
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <StatusBar loading={loading} progress={progress} elapsed={elapsed} messages={messages} />
         {media && (
           <MediaPanel

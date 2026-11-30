@@ -24,7 +24,7 @@ import { isBuildDeleteCommand } from '../core/build-guards'
 const cfgFile = (): string => path.join(app.getPath('userData'), 'computer.json')
 let sessionAllowAll = false
 
-type Cfg = { enabled?: boolean; autoApprove?: boolean; fullAccess?: boolean }
+type Cfg = { enabled?: boolean; autoApprove?: boolean; fullAccess?: boolean; alwaysAllow?: string[] }
 function readCfg(): Cfg {
   try {
     return JSON.parse(fs.readFileSync(cfgFile(), 'utf-8'))
@@ -62,8 +62,15 @@ export function setComputerEnabled(on: boolean): void {
   writeCfg({ enabled: !!on })
   if (!on) sessionAllowAll = false
 }
-export function computerState(): { enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean } {
-  return { enabled: computerEnabled(), sessionAllowed: sessionAllowAll, autoApprove: autoApproveOn(), fullAccess: fullAccessOn() }
+export function computerState(): { enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow: string[] } {
+  return { enabled: computerEnabled(), sessionAllowed: sessionAllowAll, autoApprove: autoApproveOn(), fullAccess: fullAccessOn(), alwaysAllow: alwaysAllowList() }
+}
+// 5.21.38: «تأكيد ودايماً»: أنواع الأوامر الحساسة اللي المستخدم وافق عليها دايماً (بالإعدادات بتنمسح). عمليات الأقراص والطاقة ما إلها «دايماً» أبداً.
+const NEVER_ALWAYS = /قرص|الأقراص|طاقة|disk/i
+const alwaysKey = (t: string): string => t.replace(/\s*[:(].*$/s, '').trim().slice(0, 80)
+export const alwaysAllowList = (): string[] => (Array.isArray(readCfg().alwaysAllow) ? (readCfg().alwaysAllow as string[]) : [])
+export function clearAlwaysAllow(): void {
+  writeCfg({ alwaysAllow: [] })
 }
 export function resetComputerSession(): void {
   sessionAllowAll = false
@@ -131,19 +138,26 @@ async function confirmAlways(title: string, detail: string, voiceOk = false): Pr
     return false
   }
   if (isUnattended()) return false // nobody is there to confirm
+  const canAlways = !NEVER_ALWAYS.test(title)
+  const akey = alwaysKey(title)
+  if (canAlways && alwaysAllowList().includes(akey)) return true
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   const opts = {
     type: 'warning' as const,
     title: 'تأكيد مطلوب (أمر خطير)',
     message: title,
-    detail: detail.slice(0, 1500),
-    buttons: ['إلغاء', 'تأكيد التنفيذ'],
+    detail: detail.slice(0, 1400) + (canAlways ? '\n\n«تأكيد ودايماً» = ما رح يسألك عن هالنوع مرة تانية (بتقدر ترجّع السؤال من إعدادات التحكم بالجهاز).' : ''),
+    buttons: canAlways ? ['إلغاء', 'تأكيد التنفيذ', 'تأكيد ودايماً لهالنوع'] : ['إلغاء', 'تأكيد التنفيذ'],
     defaultId: 0,
     cancelId: 0,
     noLink: true
   }
   const r = await boxOrPhone(win, opts, { title, detail, danger: true })
   if ('phoneOk' in r) return r.phoneOk
+  if (r.response === 2 && canAlways) {
+    writeCfg({ alwaysAllow: [...new Set([...alwaysAllowList(), akey])] })
+    return true
+  }
   return r.response === 1
 }
 
@@ -162,15 +176,16 @@ async function ask(title: string, detail: string): Promise<boolean> {
     title: 'التحكم بالجهاز - طلب موافقة',
     message: title,
     detail: detail.slice(0, 1500),
-    buttons: ['سماح مرة واحدة', 'سماح لكل هالجلسة', 'رفض'],
-    defaultId: 2,
-    cancelId: 2,
+    buttons: ['سماح مرة واحدة', 'سماح لكل هالجلسة', 'سماح دايماً (ما تسألني مرة تانية)', 'رفض'],
+    defaultId: 3,
+    cancelId: 3,
     noLink: true
   }
   const r = await boxOrPhone(win, opts, { title, detail, danger: false })
   if ('phoneOk' in r) return r.phoneOk
   if (r.response === 1) sessionAllowAll = true
-  return r.response === 0 || r.response === 1
+  if (r.response === 2) writeCfg({ autoApprove: true })
+  return r.response >= 0 && r.response <= 2
 }
 
 // ---------- safety helpers ----------

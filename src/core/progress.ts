@@ -7,12 +7,32 @@ type StreamSink = (kind: 'chunk' | 'reset', text?: string) => void
 // How the user wants this run to pick models: free chain only, free+paid chain, or one explicit model.
 export type RunMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
 
-type Ctx = { progress: Sink; stream: StreamSink; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
+type Ctx = { tabId?: string; progress: Sink; stream: StreamSink; ctl: AbortController; mode: RunMode; muted?: boolean; unattended?: boolean; master?: boolean; stages?: { label: string; ms: number }[] }
 
 // Every chat request runs inside its own async context, so several tabs can work in parallel
 // without sharing progress/stream sinks, cancel signals or the model mode.
 const als = new AsyncLocalStorage<Ctx>()
 const runs = new Map<string, AbortController>()
+// 5.21.38: رسائل المستخدم اللي بتوصل أثناء ما الشغل ماشي (بتنقرا بأول جولة جاية)، وما استُهلك منها بينرجع للواجهة بنهاية الشغل.
+const injections = new Map<string, string[]>()
+const leftovers = new Map<string, string[]>()
+export const pushInjection = (tabId: string, text: string): boolean => {
+  if (!runs.has(tabId) || !text.trim()) return false
+  injections.set(tabId, [...(injections.get(tabId) ?? []), text])
+  return true
+}
+export const takeInjections = (): string[] => {
+  const id = als.getStore()?.tabId
+  if (!id) return []
+  const l = injections.get(id) ?? []
+  injections.delete(id)
+  return l
+}
+export const takeLeftover = (tabId: string): string[] => {
+  const l = leftovers.get(tabId) ?? []
+  leftovers.delete(tabId)
+  return l
+}
 
 // Live view of what is running (for the phone's task monitor): started time + last progress line per tab.
 type RunInfo = { tabId: string; started: number; last: string }
@@ -32,8 +52,13 @@ export function runInContext<T>(tabId: string, mode: RunMode, progress: Sink, st
     runHub.emit('change')
     progress(t)
   }
-  return als.run({ progress: tracked, stream, ctl, mode, unattended: tabId.startsWith('sched-') }, () => fn(ctl.signal)).finally(() => {
-    if (runs.get(tabId) === ctl) runs.delete(tabId)
+  return als.run({ tabId, progress: tracked, stream, ctl, mode, unattended: tabId.startsWith('sched-') }, () => fn(ctl.signal)).finally(() => {
+    if (runs.get(tabId) === ctl) {
+      const left = injections.get(tabId)
+      if (left?.length) leftovers.set(tabId, [...(leftovers.get(tabId) ?? []), ...left])
+      injections.delete(tabId)
+      runs.delete(tabId)
+    }
     if (info.get(tabId) === ri) info.delete(tabId)
     runHub.emit('change')
   })

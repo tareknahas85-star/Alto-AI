@@ -13,7 +13,7 @@ import { refuseDowngrade, STRONG_WAIT_MAX_SEC, strongRequiredFor } from './stron
 import { notePinOutcome } from './free-pin'
 import type { Analysis } from './master'
 import type { Toolset } from '../mcp/runtime'
-import { emitProgress, emitStream, emitAgent, currentSignal, currentMode, runMasterOn, addStage } from './progress'
+import { emitProgress, emitStream, emitAgent, currentSignal, currentMode, runMasterOn, addStage, takeInjections } from './progress'
 import { rotateLogFile } from './log-rotate'
 import { buildProject, setRunProject } from './workspace'
 import { quarantineEmptyFragments, appendRunLog } from './run-report'
@@ -675,6 +675,12 @@ async function executeWithFallbackInner(
           content = r.content
           capHit = false
           break
+        }
+        // 5.21.38: the user sent a new message while this run was working: hand it to the model now, without stopping the run.
+        const injected = takeInjections()
+        if (injected.length) {
+          messages.push({ role: 'user', content: '[NEW MESSAGE FROM THE USER, received while you were working. Take it into account now, adjust the plan if needed, and keep going with the current work]\n' + injected.join('\n---\n') })
+          emitProgress('وصلت رسالة جديدة منك أثناء الشغل، عم آخدها بالاعتبار')
         }
         let completion
         const t0 = Date.now()

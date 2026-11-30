@@ -161,6 +161,8 @@ declare global {
       chat: (userInput: string, history: { role: 'user' | 'assistant'; content: string }[] | undefined, opts: ChatOpts) => Promise<ChatResult>
       retryChat: (opts: ChatOpts) => Promise<ChatResult>
       cancelChat: (tabId: string) => Promise<boolean>
+      injectChat: (tabId: string, text: string) => Promise<boolean>
+      takeLeftover: (tabId: string) => Promise<string[]>
       modelPicker: () => Promise<{ value: string; label: string; tier: string; keyed?: boolean }[]>
   roleCandidates: () => Promise<{ value: string; label: string; tier: string }[]>
       media: {
@@ -195,7 +197,8 @@ declare global {
         refresh: () => Promise<string[]>
       }
       computer: {
-        get: () => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>
+        get: () => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>
+        clearAlways: () => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>
         set: (on: boolean) => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>
         reset: () => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>
         setAuto: (on: boolean) => Promise<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean }>
