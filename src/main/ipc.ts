@@ -1,8 +1,12 @@
 import { startAndroidEmulator } from './android-emulator'
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
 import { analyzeRequest, type Analysis } from '../core/master'
+import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
+import { getSkillsDir } from '../core/paths'
+import { skillCatalog } from '../skills/loader'
 import { ensureOllama } from '../core/ollama'
 import { calculateSavedCost } from '../core/fallback'
+import { costClassOf, COST_LABEL } from '../core/cost-policy'
 import { executeWithSkill } from '../skills/executor'
 import { runCouncil, resetCouncilTrace, getLastCouncilTrace, type CouncilInfo } from '../core/council'
 import { CLAUDE_CLI, CLAUDE_CLI_MODELS, claudeCliPath, cliModelName, isCliModel } from '../core/cli-models'
@@ -260,7 +264,18 @@ export function registerIpcHandlers(): void {
                 const a = await analyzed()
                 // بناء مشروع بأدوات: ما ننزل تحت «متوسط» ولا نلغي الأدوات.
                 analysis = { ...a, complexity: a.complexity === 'simple' ? 'medium' : a.complexity, need_tools: true }
-              } else analysis = { complexity: 'complex', type: 'code', need_skill: 'none', need_tools: true, reason: 'بناء مشروع: المايسترو مطفي ← قائمة المعقّد (الأقوى أولاً)', source: 'none' }
+              } else {
+                const base: Analysis = { complexity: 'complex', type: 'code', need_skill: 'none', need_tools: true, reason: 'بناء مشروع: المايسترو مطفي ← قائمة المعقّد (الأقوى أولاً)', source: 'none' }
+                // 5.21.40: even with the maestro off, a request to build a native Android app from a link gets the dedicated skill (no wrong web-clone skill, no WebView shortcut).
+                ensureNativeAppSkill(getSkillsDir())
+                let skillNames: string[] = []
+                try {
+                  skillNames = (await skillCatalog()).map((c) => c.name)
+                } catch {
+                  skillNames = []
+                }
+                analysis = routeNativeAppSkill(routingInput(userMsg, history), base, skillNames)
+              }
             } else if (useMaster) analysis = await analyzed()
             else if (o.mode.kind === 'council') analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'المجلس: المايسترو مطفي', source: 'none' }
             else analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'محادثة عادية: المايسترو مطفي', source: 'none' }
@@ -296,6 +311,7 @@ export function registerIpcHandlers(): void {
             : isCustom
               ? (getCustomModel(result.modelUsed.slice(CUSTOM_PREFIX.length))?.name ?? result.modelUsed)
               : result.modelUsed
+          const costTag = result.modelUsed === 'none' ? '' : ' · ' + COST_LABEL[costClassOf(result.modelUsed, isCliModel)] // 5.21.41: free / personal account / key
           const saved = isCli ? 'استخدمت اشتراكك (بدون رصيد API)' : isCustom ? 'استخدمت موديلك المخصص' : calculateSavedCost(result.modelUsed, analysis)
           const u = result.usage
           const stats = {
@@ -314,7 +330,7 @@ export function registerIpcHandlers(): void {
             memory: mem?.count ?? 0,
             tools: result.toolsUsed ?? [],
             why: (result.toolsUsed ?? []).length ? [needsFreshInfo(userMsg) ? 'الطلب بيحتاج معلومة حديثة أو خارجية فانفرضت أدوات البحث' : '', needsLocation(userMsg) ? 'الطلب عن مكانك فانعرضت أدوات الموقع' : '', analysis.need_tools ? 'المايسترو صنّف الطلب كبيحتاج أدوات' : ''].filter(Boolean).join(' + ') || 'الموديل اختارها لأنها بتناسب الطلب' : '',
-            failures: result.failures ?? [],
+            failures: (result.failures ?? []).map((f) => ({ ...f, model: f.model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(f.model.slice(CUSTOM_PREFIX.length))?.model ?? f.model) + ' · ' + COST_LABEL[costClassOf(f.model, isCliModel)] : f.model })),
             stages: getStages(),
             retried: retry
           }
@@ -322,7 +338,7 @@ export function registerIpcHandlers(): void {
           const detail = (result as { modelDetail?: string }).modelDetail
           const effUsed = (result as { effort?: string }).effort
           const lock = project?.confidential ? ' 🔒' : ''
-          const meta = `Model: ${shownModel}${detail && !shownModel.includes(detail) ? ' [' + detail + ']' : ''}${effUsed ? ' · effort ' + effUsed : ''}${lock} | Memory: ${mem ? mem.count + (mem.truncated ? '+' : '') : 0} | Tools: ${result.toolsUsed?.length ? result.toolsUsed.join(',') : '-'} | Skill: ${analysis.skill ?? analysis.need_skill} | ${council ? 'Council: ' + (council.revised ? 'صُحّح بعد مراجعة ' + nm(council.critic) + ' (' + council.issues + ' ملاحظات)' : council.ran ? 'راجعه ' + nm(council.critic) + ' — ' + (council.skipped ?? 'بدون تعديل') : (council.skipped ?? '')) + ' | ' : ''}${saved} | Tried: ${result.triedModels.join(' -> ')} | Stats: ${JSON.stringify(stats)}`
+          const meta = `Model: ${shownModel}${costTag}${detail && !shownModel.includes(detail) ? ' [' + detail + ']' : ''}${effUsed ? ' · effort ' + effUsed : ''}${lock} | Memory: ${mem ? mem.count + (mem.truncated ? '+' : '') : 0} | Tools: ${result.toolsUsed?.length ? result.toolsUsed.join(',') : '-'} | Skill: ${analysis.skill ?? analysis.need_skill} | ${council ? 'Council: ' + (council.revised ? 'صُحّح بعد مراجعة ' + nm(council.critic) + ' (' + council.issues + ' ملاحظات)' : council.ran ? 'راجعه ' + nm(council.critic) + ' — ' + (council.skipped ?? 'بدون تعديل') : (council.skipped ?? '')) + ' | ' : ''}${saved} | Tried: ${result.triedModels.join(' -> ')} | Stats: ${JSON.stringify(stats)}`
           if (result.modelUsed !== 'none') recordTurn(projectId, userMsg, result.content)
           // Local-only learning (counters, never text); skipped for confidential projects and scheduled runs.
           try {

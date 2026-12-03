@@ -14,7 +14,7 @@ export function heft(model: string): number {
   return 2
 }
 
-type Item = { id: string; model: string; baseURL?: string }
+type Item = { id: string; model: string; baseURL?: string; auth?: string }
 
 // How good the last scan says a model is: 0 = qualified, 1 = never scanned, 2 = scanned but failed or errored.
 const scanRank = (s: ScanLite | undefined): number => (!s ? 1 : s.error ? 2 : s.qualified ? 0 : 2)
@@ -23,7 +23,7 @@ export function orderCustom<T extends Item>(items: T[], prefer: Prefer, scan: (i
   // One entry per endpoint+model: keep the one the scan likes best (else the first).
   const byKey = new Map<string, { item: T; i: number }>()
   items.forEach((item, i) => {
-    const k = `${(item.baseURL ?? '').toLowerCase()}|${item.model.toLowerCase()}`
+    const k = `${(item.baseURL ?? '').toLowerCase()}|${item.model.toLowerCase()}|${item.auth ?? ''}`
     const cur = byKey.get(k)
     if (!cur || scanRank(scan(item.id)) < scanRank(scan(cur.item.id))) byKey.set(k, { item, i: cur ? cur.i : i })
   })
@@ -39,5 +39,16 @@ export function orderCustom<T extends Item>(items: T[], prefer: Prefer, scan: (i
     if (dm) return dm
     return a.i - b.i
   })
-  return uniq.map((x) => x.item)
+  // 5.21.41: the same model signed in with the personal Google account AND with an API key: the personal one is tried first, the key right after it (fallback when the account stops, e.g. quota).
+  const mk = (x: { item: T }): string => `${(x.item.baseURL ?? '').toLowerCase()}|${x.item.model.toLowerCase()}`
+  const out: T[] = []
+  const done = new Set<string>()
+  for (const x of uniq) {
+    const g = mk(x)
+    if (done.has(g)) continue
+    done.add(g)
+    const grp = uniq.filter((y) => mk(y) === g).sort((a, b) => Number(b.item.auth === 'google') - Number(a.item.auth === 'google'))
+    out.push(...grp.map((y) => y.item))
+  }
+  return out
 }

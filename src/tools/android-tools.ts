@@ -17,7 +17,7 @@ export const needsAndroid = (t: string): boolean =>
 
 type Handlers = Map<string, (a: Record<string, unknown>) => Promise<string>>
 
-let actionCounter = 0
+
 let pendingImage: string | null = null
 let lastApk: string | null = null
 
@@ -160,7 +160,7 @@ export function addAndroidTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers
   )
 
   const gate = (tool: string, args: Record<string, unknown>): Promise<boolean> =>
-    approveWrite('android#' + ++actionCounter, tool, args)
+    approveWrite('android', tool, args)
 
   handlers.set('android_screenshot', async () => {
     try {

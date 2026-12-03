@@ -45,7 +45,15 @@ function hardenSession(p: string): void {
   sess.setPermissionCheckHandler(() => false)
   // Downloads are off in v1.
   sess.on('will-download', (event) => event.preventDefault())
+  // 5.21.43: Google/Microsoft/others refuse sign-in from a browser whose user agent says Electron. Present the plain Chromium identity.
+  sess.setUserAgent(cleanUserAgent(sess.getUserAgent()))
   keepSessionCookies(sess)
+}
+
+/** Drops the \Electron/x\ and app-name tokens so the page sees an ordinary Chrome user agent. */
+/** (exported shape kept tiny on purpose; unit-tested in core via the same regexes) */
+function cleanUserAgent(ua: string): string {
+  return ua.replace(/\sElectron\/[\d.]+/i, '').replace(/\s(?:alto-ai|Alto[ -]?AI)\/[\d.]+/i, '')
 }
 
 // 5.21.9: sign-ins stay until the user clears them by hand. Many sites (Microsoft included) hand out cookies with no expiry,
@@ -92,8 +100,13 @@ function createView(): WebContentsView {
     if (!checkSideUrl(url).ok) event.preventDefault()
   })
   // New windows never open inside the panel; safe links go to the system browser.
-  wc.setWindowOpenHandler(({ url }) => {
-    if (checkSideUrl(url).ok) void shell.openExternal(url)
+  // 5.21.43: sign-in popups (Google / Microsoft / Apple buttons) must open as a small window on the SAME session, or the login never completes.
+  wc.setWindowOpenHandler(({ url, features }) => {
+    if (!checkSideUrl(url).ok) return { action: 'deny' }
+    if (/^https:/i.test(url) && /width=|height=|popup/i.test(features || '') ) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true, webPreferences: { partition, contextIsolation: true, nodeIntegration: false, sandbox: true } } }
+    }
+    void shell.openExternal(url)
     return { action: 'deny' }
   })
   wc.on('did-navigate', (_e, url) => {

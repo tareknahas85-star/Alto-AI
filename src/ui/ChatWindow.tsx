@@ -922,6 +922,8 @@ export function ChatWindow({
     setPolicyRefused(false)
     setSkillCard(null)
     setLoading(true)
+    // حفظ فوري لرسالة المستخدم قبل بدء التنفيذ — حتى لو طفى الجهاز أو سكّر البرنامج وسط الشغل ما تضيع (5.21.42)
+    if (!retry) await persist(base)
     let next: ChatMessage[] = base
     try {
       const opts = { tabId, projectId: project?.id ?? null, mode: retryMode ?? mode, master: masterFor((retryMode ?? mode).kind), ...(allowWeaker ? { allowWeaker: true } : {}) }

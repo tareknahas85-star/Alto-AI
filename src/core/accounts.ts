@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog } from 'electron'
+import { timedWait } from './wait-clock'
 import fs from 'fs'
 import { readJson, writeJson, dataFile } from './json-store'
 import { rotateLogFile } from './log-rotate'
@@ -74,7 +75,7 @@ export async function approveNewTool(group: string, tool: string): Promise<boole
 
 /** Asks the user before a tool that changes data runs. Returns false when denied. */
 export async function approveWrite(server: string, tool: string, args: Record<string, unknown>): Promise<boolean> {
-  const ok = await approveWriteInner(server, tool, args)
+  const ok = await timedWait(() => approveWriteInner(server, tool, args))
   // 5.21.3: every write decision is recorded in router.log, so a tool that changed something can always be traced afterwards.
   auditLog(`mcp-write:${server}.${tool} :: ${ok ? 'allowed' : 'denied'}${sessionAllowed.has(server) ? ' (server allowed for this session)' : ''}`)
   return ok
