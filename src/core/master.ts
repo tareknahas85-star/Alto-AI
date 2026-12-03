@@ -11,6 +11,8 @@ import { cliModelAlias, cliModelName, isCliModel, runClaudeCliEx } from './cli-m
 import { subscriptionEnginesEnabled } from './feature-flags'
 import { modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, blockNote } from './model-health'
 import { isLocalBaseURL } from './local-guard'
+import { routeNativeAppSkill, ensureNativeAppSkill } from './native-app-route'
+import { getSkillsDir } from './paths'
 
 const LOCAL_BASE = 'http://127.0.0.1:11434'
 export type Analysis = {
@@ -310,6 +312,18 @@ async function askCloud(client: OpenAI, modelId: string, system: string, userInp
 }
 
 export async function analyzeRequest(userInput: string, localOnly = false): Promise<Analysis> {
+  ensureNativeAppSkill(getSkillsDir())
+  const a = await analyzeRequestRaw(userInput, localOnly)
+  let names: string[] = []
+  try {
+    names = (await skillCatalog()).map((c) => c.name)
+  } catch {
+    names = []
+  }
+  return routeNativeAppSkill(userInput, a, names)
+}
+
+async function analyzeRequestRaw(userInput: string, localOnly = false): Promise<Analysis> {
   let catalog: { name: string; description: string }[] = []
   try {
     catalog = await skillCatalog()
@@ -335,10 +349,10 @@ export async function analyzeRequest(userInput: string, localOnly = false): Prom
 
   // 1) Primary: gemini-4-hydrogen with the app's Google key.
   const chosen = getPrefs().masterModel
-  const primary = listCustomModels().find((m) => m.model.includes(PRIMARY_MASTER))
+  // 5.21.41: the default maestro is the personal-account variant only. The API-key twin used to answer every request (paid); now it is never picked on its own.
+  const primary = listCustomModels().find((m) => m.model.includes(PRIMARY_MASTER) && m.auth === 'google')
   const chosenClient = chosen ? masterClientFor(chosen) : null
   const defaultClient = primary ? clientForCustomModel(primary) : null
-  const google = defaultClient ?? chosenClient // step 2 below lists Gemini models on this client, so prefer the Google one
   let masterError = ''
   // The model the user picked goes first; if it fails, the default (gemini-4-hydrogen) is tried before anything else, and the reason is kept.
   const firstTries = [chosenClient, defaultClient].filter((c, i, arr): c is NonNullable<typeof c> => !!c && arr.findIndex((x) => x?.modelId === c.modelId) === i)
@@ -387,12 +401,12 @@ export async function analyzeRequest(userInput: string, localOnly = false): Prom
   }
 
   // 2) Strongest other Gemini model on the same Google key.
-  if (google) {
-    const gid = await googleFallbackModel(google.client)
+  if (defaultClient) {
+    const gid = await googleFallbackModel(defaultClient.client)
     if (gid && !coolingDown(gid)) {
       try {
         emitProgress('الماستر البديل (Google): ' + gid)
-        const a = await askCloud(google.client, gid, system, userInput, names)
+        const a = await askCloud(defaultClient.client, gid, system, userInput, names)
         if (a) return { ...a, source: 'google', masterModel: gid, ...(masterError ? { masterError } : {}) }
       } catch (error) {
         noteFailure(gid, error)

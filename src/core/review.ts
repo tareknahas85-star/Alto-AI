@@ -9,6 +9,7 @@ import { listCatalog } from './catalog'
 import { getRoles } from './roles'
 import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel, listCustomModelViews } from './custom-models'
 import { WEAK_MODEL } from './reply-quality'
+import { costClassOf } from './cost-policy'
 
 // العيلة: نفس العيلة = ما نعتبر المراجعة مستقلة. الموديل المخصص يتصنّف حسب اسم موديله (claude / gemini / gpt).
 const family = (e: string): string => {
@@ -70,6 +71,7 @@ const REVIEW_SYS =
   'You are the single reviewer/verifier of this task. You did NOT execute it. Your only job: confirm the user\'s request was actually carried out correctly, judging by EVIDENCE: the TOOL TRACE (commands that really ran and their outputs) and, if you have file access, the real files. ' +
   'The user\'s explicit instructions in TASK (for example a specific path such as the Desktop) override any default project-folder convention: never flag work for living where the task asked it to live. Ignore unrelated earlier chat history and do not demand extra scope the user did not ask for. ' +
   'If the evidence shows the request was done, answer PASS. If it was not done, is wrong, or the executor claims something the trace does not support, answer FAIL and give the executor precise redo instructions. A tool error followed by a successful retry is fine. ' +
+  'Rule for copy/clone/rebuild-from-reference requests (a site, app or design the user pointed to): PASS needs evidence that EVERY screen and feature of the reference exists and works, not just that a build succeeded. A UI shell with buttons that do nothing, a WebView wrapper when a native app was asked, hardcoded placeholder values, or an unverified feature list is FAIL. Lines starting with SCAN-HIGH / APP SCAN come from the app reading the real files: they are ground truth, never overrule them. The APK path the executor claims must appear in the APP SCAN list or the trace, otherwise FINDING [high]. ' +
   'Be efficient (at most ~8 commands if you can run any); do not modify any file. Output format, strictly: one line per real issue as "FINDING [high|medium|low]: <issue> | evidence: <command/output/file>", then "CHECKS: <what you actually ran/read>", then, only when FAIL, "REDO: <exact instruction for the executor>", then a final line "VERDICT: PASS" or "VERDICT: FAIL". Answer in simple Levantine Arabic, technical terms in English.'
 
 /** المايسترو (Hydrogen) كمراجع لما يكون مشغّل: بيرجّع معرّف الموديل المخصص إذا موجود. */
@@ -131,7 +133,8 @@ export async function independentReview(author: string, task: string, authorSumm
   const isWeakRev = (e: string): boolean => { const n = e.startsWith(CUSTOM_PREFIX) ? (getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e) : e; const tier = e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.tier : undefined; return WEAK_MODEL.test(n) || tier === 'TIER_1_FREE' || /:free$/i.test(e) }
   const sameFamStrong = apiReviewers.filter((e) => e !== author && family(e) === family(author) && !isWeakRev(e) && !preferred.includes(e))
   const ordered = [...preferred, ...others.filter((e) => !isWeakRev(e) && !preferred.includes(e)), ...sameFamStrong, ...others.filter((e) => isWeakRev(e) && !preferred.includes(e))]
-  const candidates = [...new Set([...ordered, author])]
+  // 5.21.41: the reviewer never spends a paid API key on its own: free, personal-account and subscription engines only (a reviewer picked by hand in Settings, or the author itself, stays allowed).
+  const candidates = [...new Set([...ordered, author])].filter((e) => e === author || preferred.includes(e) || costClassOf(e, (m) => (ENGINE_ORDER as readonly string[]).includes(m)) !== 'key')
   const body = 'TASK GIVEN TO THE AUTHOR:\n' + task.slice(0, 3000) + '\n\nAUTHOR\'S OWN FINAL SUMMARY (unverified claims):\n' + authorSummary.slice(0, 4000) + (c.trace ? '\n\nTOOL TRACE (real commands and outputs, oldest first):\n' + c.trace : '\n\nTOOL TRACE: none recorded.') + (c.cwd ? '\n\nPROJECT FOLDER (your working directory; write REVIEW-AUTO.md ONLY inside this exact folder, never in any other folder): ' + c.cwd : '')
   const skipped: string[] = []
   const nameOf = (e: string): string => (e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e : e)

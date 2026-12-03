@@ -10,6 +10,7 @@ import { crossedLevel, usagePct, recordClaudeRun, getClaudeUsage, setClaudeCap }
 import { getRoles, setRoles } from '../src/core/roles'
 import { writeJson } from '../src/core/json-store'
 import { listCustomModels } from '../src/core/custom-models'
+import { costClassOf, orderByCost, makeCostGate } from '../src/core/cost-policy'
 import { workDir, quarantineEmptyFragments } from '../src/core/run-report'
 import { recordEngineRun, getEngineSeries } from '../src/core/usage-log'
 import { softenCheck, toneOf } from '../src/core/check-soften'
@@ -1506,4 +1507,95 @@ test('mid-run messages: injected text is read once by the running task, an unrea
   assert.deepEqual(seen, ['first', 'second'])
   assert.deepEqual(takeLeftover('tabX'), ['never read'])
   assert.deepEqual(takeLeftover('tabX'), [])
+})
+// 5.21.40: native-app routing + real project scan
+import { routeNativeAppSkill, wantsNativeApp, NATIVE_SKILL } from '../src/core/native-app-route'
+import { scanAppProject, mergeScanIntoReview } from '../src/core/app-scan'
+
+test('native app request is routed away from the wix clone skill', () => {
+  const base = { complexity: 'simple', type: 'chat', need_skill: 'none', need_tools: false, reason: '', skill: 'wix-headless-replatform' } as const
+  const out = routeNativeAppSkill('بني متل ما هو بكل تفاصيلو نيتف', { ...base }, [NATIVE_SKILL, 'wix-headless-replatform'])
+  assert.equal(out.skill, NATIVE_SKILL)
+  assert.equal(routeNativeAppSkill('build me a wix store', { ...base }, [NATIVE_SKILL, 'wix-headless-replatform']).skill, 'wix-headless-replatform')
+  assert.equal(wantsNativeApp('what is the weather'), false)
+  assert.equal(wantsNativeApp('جرّب الأزرار ودرسو وبنيلي APK'), true)
+})
+
+test('project scan finds empty handlers, no db writes and webview, and overrides a PASS', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'))
+  fs.mkdirSync(path.join(d, 'app', 'src', 'main'), { recursive: true })
+  fs.writeFileSync(path.join(d, 'app', 'src', 'main', 'AndroidManifest.xml'), '<manifest/>')
+  fs.writeFileSync(path.join(d, 'app', 'src', 'main', 'A.kt'), '@Dao interface D\nButton(onClick = { }) {}\nModifier.clickable { }\nSwitch(checked = true, onCheckedChange = {})\nWebView(ctx)\n')
+  const s = scanAppProject(d, 0, true)
+  assert.equal(s.isAndroid, true)
+  assert.ok(s.high.some((h) => /Empty click/.test(h)))
+  assert.ok(s.high.some((h) => /no insert\/update\/delete/.test(h)))
+  assert.ok(s.high.some((h) => /WebView/.test(h)))
+  const rv = mergeScanIntoReview({ text: 'VERDICT: PASS', findings: 0, high: 0, verdict: 'PASS' as const }, s)
+  assert.equal(rv.verdict, 'FAIL')
+  assert.ok(rv.high >= 3)
+  fs.writeFileSync(path.join(d, 'app', 'src', 'main', 'A.kt'), '@Dao interface D\nButton(onClick = { dao.insert(x) }) {}\n')
+  assert.equal(scanAppProject(d, 0, true).high.length, 0)
+})
+
+test('orderCustom: personal Google account first, its API-key twin right after it (fallback)', () => {
+  const U = 'https://generativelanguage.googleapis.com/v1beta/openai'
+  const list = [
+    { id: 'k1', model: 'gemini-4-hydrogen', baseURL: U },
+    { id: 'p1', model: 'gemini-4-hydrogen', baseURL: U, auth: 'google' },
+    { id: 'k2', model: 'gemini-flash-latest', baseURL: U },
+    { id: 'p2', model: 'gemini-flash-latest', baseURL: U, auth: 'google' }
+  ]
+  const ids = orderCustom(list, 'light', () => undefined).map((x) => x.id)
+  assert.equal(ids.length, 4)
+  for (const [p, k] of [['p1', 'k1'], ['p2', 'k2']]) assert.equal(ids.indexOf(k), ids.indexOf(p) + 1)
+  assert.deepEqual(orderCustom([list[0], list[0]], 'light', () => undefined).length, 1)
+})
+
+test('cost policy: free first, then personal account, then paid keys (order kept inside each group)', () => {
+  const U = 'https://generativelanguage.googleapis.com/v1beta/openai'
+  writeJson('custom-models.json', [
+    { id: 'ck1', name: 'k', model: 'gemini-x', baseURL: U, tier: 'TIER_3_EXPENSIVE', enabled: true },
+    { id: 'cp1', name: 'p', model: 'gemini-x', baseURL: U, tier: 'TIER_3_EXPENSIVE', enabled: true, auth: 'google' },
+    { id: 'cf1', name: 'f', model: 'm', baseURL: 'https://api.example.com/v1', tier: 'TIER_1_FREE', enabled: true },
+    { id: 'cl1', name: 'l', model: 'qwen', baseURL: 'http://localhost:11434/v1', tier: 'TIER_2_CHEAP', enabled: true }
+  ])
+  const eng = (m: string): boolean => m === 'cli:claude'
+  assert.equal(costClassOf('apinex:free/x'), 'free')
+  assert.equal(costClassOf('nvidia/x:free'), 'free')
+  assert.equal(costClassOf('custom:cp1'), 'personal')
+  assert.equal(costClassOf('custom:ck1'), 'key')
+  assert.equal(costClassOf('custom:gone'), 'key')
+  assert.equal(costClassOf('cli:claude', eng), 'personal')
+  assert.equal(costClassOf('gpt-4o', eng), 'key')
+  const out = orderByCost(['gpt-4o', 'custom:ck1', 'custom:cp1', 'cli:claude', 'custom:cf1', 'apinex:free/a', 'nvidia/x:free', 'custom:cl1', 'custom:gone'], eng)
+  assert.deepEqual(out, ['custom:cf1', 'apinex:free/a', 'nvidia/x:free', 'custom:cl1', 'custom:cp1', 'cli:claude', 'gpt-4o', 'custom:ck1', 'custom:gone'])
+})
+
+test('cost gate: a paid key needs one yes per run, "free only" blocks it, a hand-picked model is exempt', async () => {
+  const U = 'https://generativelanguage.googleapis.com/v1beta/openai'
+  writeJson('custom-models.json', [
+    { id: 'ck1', name: 'k', model: 'gemini-x', baseURL: U, tier: 'TIER_3_EXPENSIVE', enabled: true },
+    { id: 'cp1', name: 'p', model: 'gemini-x', baseURL: U, tier: 'TIER_3_EXPENSIVE', enabled: true, auth: 'google' }
+  ])
+  let asked = 0
+  const mk = (policy: 'ask' | 'free-only', yes: boolean) => makeCostGate({ exempt: new Set(['gpt-hand']), policy, ask: async () => { asked++; return yes } })
+  const g1 = mk('ask', true)
+  assert.equal((await g1('custom:cp1')).ok, true)
+  assert.equal((await g1('apinex:free/a')).ok, true)
+  assert.equal(asked, 0)
+  assert.equal((await g1('gpt-4o')).ok, true)
+  assert.equal((await g1('custom:ck1')).ok, true)
+  assert.equal(asked, 1)
+  asked = 0
+  const g2 = mk('ask', false)
+  assert.equal((await g2('gpt-4o')).ok, false)
+  assert.equal((await g2('custom:ck1')).ok, false)
+  assert.equal(asked, 1)
+  assert.equal((await g2('apinex:free/a')).ok, true)
+  asked = 0
+  const g3 = mk('free-only', true)
+  assert.equal((await g3('gpt-4o')).ok, false)
+  assert.equal(asked, 0)
+  assert.equal((await g3('gpt-hand')).ok, true)
 })

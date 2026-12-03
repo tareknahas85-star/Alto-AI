@@ -1,4 +1,5 @@
 import { needsFreshInfo } from './guidance'
+import { waitedTotal } from './wait-clock'
 import { isGoAhead } from './delegation'
 import { takePendingImage } from '../tools/android-tools'
 import { hostOf } from './hosts'
@@ -11,6 +12,8 @@ import { bumpFreeCount, modelBlockReason, noteModelFailure, noteRateLimit, noteM
 import { strongPaidModels } from './router'
 import { refuseDowngrade, STRONG_WAIT_MAX_SEC, strongRequiredFor } from './strong-policy'
 import { notePinOutcome } from './free-pin'
+import { costClassOf, orderByCost, makeCostGate, getCostPolicy, COST_LABEL } from './cost-policy'
+type CostGate = (model: string) => Promise<{ ok: boolean; reason?: string }>
 import type { Analysis } from './master'
 import type { Toolset } from '../mcp/runtime'
 import { emitProgress, emitStream, emitAgent, currentSignal, currentMode, runMasterOn, addStage, takeInjections, injectedSoFar } from './progress'
@@ -107,6 +110,8 @@ export type FallbackResult = {
 }
 
 import { independentReview, repairFromReview, masterReviewer, traceOf, redoNote } from './review'
+import { scanAppProject, mergeScanIntoReview } from './app-scan'
+import { isNativeRequest } from './native-app-route'
 import { isAgentEngine, runClaudeAgent, runCodexAgent, runGeminiAgent, geminiLoggedIn, codexModelOf, CODEX_CLI, GEMINI_CLI, ENGINE_ORDER } from './cli-agent'
 import { getRoles } from './roles'
 import { looksLooping, ENDS_WITH_STALL, REFUSES_TOOLS, BUILD_TEST_CLAIM, hasBuildProof, WEAK_MODEL } from './reply-quality'
@@ -151,10 +156,11 @@ export async function executeWithFallback(
   systemPrompt?: string,
   toolset?: Toolset | null,
   history: { role: 'user' | 'assistant'; content: string }[] = [],
-  opts: { requireTools?: boolean; escalate?: boolean } = {}
+  opts: { requireTools?: boolean; escalate?: boolean; costGate?: CostGate } = {}
 ): Promise<FallbackResult> {
   // 5.17.8: بناء مشروع مع أدوات تحكم بالجهاز: موديلات apinex المجانية ما بتنفّذ بثقة، ما بننزّل مهمة تنفيذ عليها. إذا ما بقي غيرها نوقف برسالة واضحة.
   let list = customExecutorFirst(fastGeminiRoute(models, userInput), toolset)
+  const isEng = (m: string): boolean => isCliModel(m) || isAgentEngine(m)
   // 5.21.17: منفّذ مختار بإيدك + المايسترو مطفي: بيشتغل هو وحدو. إذا فشل بنوقف ونقلك السبب، بدون تحويل صامت لموديل تاني.
   {
     const exPick = getRoles().executor
@@ -172,14 +178,28 @@ export async function executeWithFallback(
     const md = currentMode()
     const handPick = md?.kind === 'model' ? md.id : ''
     if (handPick && weakId(handPick)) emitProgress('الموديل المختار اسمو بيدل إنو خفيف/مجاني: بنحترم اختيارك، والمراجع بيتأكد من النتيجة.')
-    const strongOnly = list.filter((m) => m === roleEx || (!!handPick && m === handPick) || isCliModel(m) || isAgentEngine(m) || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
+    const strongOnly = list.filter((m) => m === roleEx || (!!handPick && m === handPick) || isCliModel(m) || isAgentEngine(m) || costClassOf(m, isEng) === 'free' || strongSet.has(m) || (m.startsWith(CUSTOM_PREFIX) && !WEAK_MODEL.test(getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? 'flash')))
     if (!strongOnly.length) {
       return { content: '❌ ما في موديل مناسب لتنفيذ مهمة بناء بأدوات الجهاز (الباقي بس موديلات مجانية أو خفيفة متل Flash وapinex، وهدول ما بينفّذوا بثقة). اختار من قائمة المنفّذ موديل Claude/GPT أو Gemini Pro وأعد الطلب.', modelUsed: 'none', success: false, triedModels: [] as string[] } as unknown as FallbackResult
     }
     list = strongOnly
     try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' PC-ORDER :: ' + list.join(' << ') + '\n') } catch { /* السجل اختياري */ }
   }
-  const r = await executeWithFallbackInner(list, userInput, analysis, systemPrompt, toolset, history, opts)
+  // 5.21.41: cost guard. Free first (apinex, OpenRouter, local), then the personal Google account, then paid keys, which need the user's yes (or are blocked in "free only" projects).
+  const md2 = currentMode()
+  const exemptIds = new Set<string>([...(getRoles().executor !== 'auto' ? [getRoles().executor] : []), ...(md2?.kind === 'model' ? [md2.id] : [])])
+  list = [...list.filter((m) => exemptIds.has(m)), ...orderByCost(list.filter((m) => !exemptIds.has(m)), isEng)]
+  const costGate = makeCostGate({
+    exempt: exemptIds,
+    engine: isEng,
+    policy: getCostPolicy(buildProject()?.path),
+    ask: async (m) => {
+      const { askPaidKey } = await import('../computer/control')
+      const real = m.startsWith(CUSTOM_PREFIX) ? (getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? m) : m
+      return askPaidKey('الخيارات المجانية والحساب الشخصي ما كمّلوا المهمة. بدك أكمل بمفتاح مدفوع؟', 'الموديل الجاي: ' + real + ' (مفتاح API). ممكن يسحب من رصيدك. إذا رفضت بيوقف هون والحالة محفوظة بملفات المشروع.')
+    }
+  })
+  const r = await executeWithFallbackInner(list, userInput, analysis, systemPrompt, toolset, history, { ...opts, costGate })
   // تحقق فعلي من ادعاءات السيرفر (بدون موديل): لو الرد بيذكر localhost:PORT وما في سيرفر شغّال، بنقلب الحكم.
   if (autoPc && r.success) {
     try {
@@ -206,7 +226,14 @@ export async function executeWithFallback(
     if (action && r.success && reviewAllowed && (longRun || autoPc) && who) {
       const ctx = { signal: currentSignal(), emit: emitProgress, effort: getEffort(), cwd: buildProject()?.path, reviewer: runMasterOn() ? masterReviewer() : undefined, trace: traceOf(r.toolCalls) }
       const reviewT0 = Date.now()
-      let rv = await independentReview(who, userInput, r.content, ctx)
+      // 5.21.40: the reviewer only saw the last message and could not read files. Give it the earlier user messages (so it knows the reference link/requirements) and a real scan of the project files.
+      const priorAsk = (history ?? []).filter((m) => m.role === 'user').slice(-5, -1).map((m) => String(m.content ?? '').slice(0, 700)).join('\n---\n')
+      const reviewTask = priorAsk ? userInput + '\n\n[EARLIER USER MESSAGES in this conversation, oldest first; the requirements (links, reference, exact-copy demands) may be here]:\n' + priorAsk : userInput
+      const wantNative = isNativeRequest(reviewTask)
+      let scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
+      if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
+      let rv = await independentReview(who, reviewTask, r.content, ctx)
+      if (rv) rv = mergeScanIntoReview(rv, scan)
       // مراجع واحد: بيتأكد إنو الطلب انعمل فعلاً. لو غلط بيرجّع المنفّذ يعيد الشغل (لحد MAX_REPAIR_ROUNDS) والمراجع بيعيد الفحص.
       const canRepair = who.startsWith('cli:') || isCliModel(who) || isAgentEngine(who)
       let rounds = 0
@@ -217,7 +244,7 @@ export async function executeWithFallback(
           r.content = r.content + '\n\n[تصليح بعد المراجعة]\n' + fx.text
         } else {
           emitProgress('المراجع رفض النتيجة، المنفّذ بيعيد الشغل (' + round + '/' + MAX_REPAIR_ROUNDS + ')')
-          const redo = await executeWithFallbackInner(list, userInput + redoNote(rv), analysis, systemPrompt, toolset, history, opts)
+          const redo = await executeWithFallbackInner(list, userInput + redoNote(rv), analysis, systemPrompt, toolset, history, { ...opts, costGate })
           if (!redo.success) break
           r.content = redo.content
           r.toolCalls = redo.toolCalls
@@ -225,9 +252,12 @@ export async function executeWithFallback(
         }
         rounds = round
         ctx.trace = traceOf(r.toolCalls)
-        rv = (await independentReview(who, userInput, r.content, ctx)) ?? rv
+        scan = ctx.cwd ? scanAppProject(ctx.cwd, r.startedAt ?? 0, wantNative) : null
+        if (scan?.text) ctx.trace = (ctx.trace + '\n\n' + scan.text).slice(-18000)
+        rv = mergeScanIntoReview((await independentReview(who, reviewTask, r.content, ctx)) ?? rv, scan)
       }
       addStage('مراجعة مستقلة', Date.now() - reviewT0)
+      if (scan?.isAndroid) r.content += '\n\n---\nفحص البرنامج الفعلي لملفات المشروع (مو من الموديل):\n' + scan.text.replace(/^APP SCAN[^\n]*\n/, '')
       if (rv) {
         // ملخص قصير: الحكم + أهم 3 ملاحظات خطيرة. النص الكامل ما بينضاف للرد.
         const top = rv.text
@@ -280,7 +310,7 @@ async function executeWithFallbackInner(
   systemPrompt?: string,
   toolset?: Toolset | null,
   history: { role: 'user' | 'assistant'; content: string }[] = [],
-  opts: { requireTools?: boolean; escalate?: boolean } = {}
+  opts: { requireTools?: boolean; escalate?: boolean; costGate?: CostGate } = {}
 ): Promise<FallbackResult> {
   const openai = new OpenAI({
     baseURL: hostOf('openrouter'),
@@ -291,6 +321,7 @@ async function executeWithFallbackInner(
   })
 
   const triedModels: string[] = []
+  const isEng0 = (m: string): boolean => isCliModel(m) || isAgentEngine(m)
 
   // Direct provider keys for Tier 2/3. Direct APIs expect the bare model name
   // (no "google/" or "openai/" prefix), so the id sent is returned with the client.
@@ -412,15 +443,22 @@ async function executeWithFallbackInner(
       continue
     }
     // Action tasks (tools / file / device work) must never silently land on a weak model: skip it with a visible reason when stronger ones exist.
-    if ((toolset?.defs.length || opts.requireTools) && models.length > 1 && !isCliModel(model) && model !== getRoles().executor && isWeakForActions(model)) {
+    if ((toolset?.defs.length || opts.requireTools) && models.length > 1 && !isCliModel(model) && model !== getRoles().executor && costClassOf(model, isEng0) !== 'free' && isWeakForActions(model)) {
       failures.push({ model, reason: 'موديل ضعيف لمهام التنفيذ، تخطّيناه عمداً (ما بنخلي مهمة تنفيذ تنزل لموديل ما بيمسك الأدوات)' })
       weakSkipped = true
       continue
     }
+    if (opts.costGate) {
+      const g = await opts.costGate(model)
+      if (!g.ok) {
+        failures.push({ model, reason: g.reason ?? 'مفتاح مدفوع: ما انسمح' })
+        continue
+      }
+    }
     triedModels.push(model)
     try {
       console.log(`[Fallback] Trying model: ${model}`)
-      emitProgress('يجرّب: ' + (model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(model.slice(CUSTOM_PREFIX.length))?.model ?? model) : model))
+      emitProgress('يجرّب: ' + (model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(model.slice(CUSTOM_PREFIX.length))?.model ?? model) : model) + ' · ' + COST_LABEL[costClassOf(model, isEng0)])
       if (isCliModel(model)) {
         const t0 = Date.now()
         const alias = cliModelAlias(model)
@@ -599,21 +637,24 @@ async function executeWithFallbackInner(
       const calls_: { name: string; key: string; out: string }[] = []
       const pcMode = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
       let attemptStart = Date.now()
+      let waitBase = waitedTotal()
+      const activeMs = (): number => Date.now() - attemptStart - (waitedTotal() - waitBase)
       let resumes = 0
       for (let round = 0; round < (pcMode ? 40 : 8); round++) {
         // 5.21.37: build mode used to stop dead when the batch ran out of rounds or time (user had to type "continue"). Now it resumes by itself up to 2 times from the current state.
-        if (pcMode && useTools && calls_.length && resumes < 2 && (round >= 39 || Date.now() - attemptStart > 15 * 60 * 1000)) {
+        if (pcMode && useTools && calls_.length && resumes < 4 && (round >= 39 || activeMs() > 15 * 60 * 1000)) {
           resumes++
           round = 0
           attemptStart = Date.now()
-          emitProgress('خلصت جولات/وقت هالدفعة، عم كمّل تلقائياً من وين وقفت (' + resumes + '/2)')
-          try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: كمّل تلقائياً بعد نهاية الدفعة (' + resumes + '/2, أدوات=' + calls_.length + ')\n') } catch { /* ignore */ }
+          waitBase = waitedTotal()
+          emitProgress('خلصت جولات/وقت هالدفعة، عم كمّل تلقائياً من وين وقفت (' + resumes + '/4)')
+          try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: كمّل تلقائياً بعد نهاية الدفعة (' + resumes + '/4, أدوات=' + calls_.length + ')\n') } catch { /* ignore */ }
           for (const m of messages) {
             if (m.role === 'tool' && typeof m.content === 'string' && m.content.length > 1500) m.content = m.content.slice(0, 700) + ' …[shortened by the app to save context]… ' + m.content.slice(-500)
           }
           messages.push({ role: 'user', content: '[APP: the step/time budget of this batch ended. Continue from the CURRENT state and do NOT redo finished work. First check what already exists (files, builds, test results), then finish the remaining items of the original request, verify them with tools, and give the final honest summary.]' })
         }
-        if (pcMode && Date.now() - attemptStart > 15 * 60 * 1000) {
+        if (pcMode && activeMs() > 15 * 60 * 1000) {
           emitProgress('وصلنا للحد الزمني (15 دقيقة) لهالمحاولة، بوقّف وبعطيك التقرير')
           break
         }

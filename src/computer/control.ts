@@ -1,4 +1,5 @@
 import { rp } from './pathbase'
+import { timedWait } from '../core/wait-clock'
 import { spawn } from 'child_process'
 import { AsyncLocalStorage } from 'async_hooks'
 import { app, BrowserWindow, dialog } from 'electron'
@@ -181,11 +182,30 @@ async function ask(title: string, detail: string): Promise<boolean> {
     cancelId: 3,
     noLink: true
   }
-  const r = await boxOrPhone(win, opts, { title, detail, danger: false })
+  const r = await timedWait(() => boxOrPhone(win, opts, { title, detail, danger: false }))
   if ('phoneOk' in r) return r.phoneOk
   if (r.response === 1) sessionAllowAll = true
   if (r.response === 2) writeCfg({ autoApprove: true })
   return r.response >= 0 && r.response <= 2
+}
+
+// 5.21.41: asks before a paid API key is used. Never skipped by "allow all" / full access: money is always the user's own decision.
+export async function askPaidKey(title: string, detail: string): Promise<boolean> {
+  if (isUnattended()) return false // nobody is there to answer
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  const opts = {
+    type: 'warning' as const,
+    title: 'مفتاح مدفوع - طلب موافقة',
+    message: title,
+    detail: detail.slice(0, 1200),
+    buttons: ['لا، وقّف', 'نعم، كمّل بالمفاتيح لهالتشغيل'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  }
+  const r = await timedWait(() => boxOrPhone(win, opts, { title, detail, danger: true }))
+  if ('phoneOk' in r) return r.phoneOk
+  return r.response === 1
 }
 
 // ---------- safety helpers ----------

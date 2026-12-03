@@ -81,8 +81,9 @@ async function extractorClient(): Promise<{ client: import('openai').default; mo
   // Loaded lazily: these modules pull in the whole master stack, which the pure helpers above (and their tests) do not need.
   const { loadScan } = await import('./master-scan')
   const { masterClientFor } = await import('./master')
+  const { costClassOf } = await import('./cost-policy') // 5.21.41: the memory extractor never spends a paid API key on its own
   const ids = Object.values(loadScan().entries)
-    .filter((e) => e.qualified && e.id.startsWith('custom:'))
+    .filter((e) => e.qualified && e.id.startsWith('custom:') && costClassOf(e.id) !== 'key')
     .sort((a, b) => a.avgMs - b.avgMs)
     .map((e) => e.id)
   const chosen = getPrefs().masterModel
