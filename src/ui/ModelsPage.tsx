@@ -25,6 +25,7 @@ const PROVIDERS = [
   { id: 'general', name: 'عام: المجاني والتكلفة' },
   { id: 'openrouter', name: 'OpenRouter', key: 'OPENROUTER_API_KEY' },
   { id: 'apinex', name: 'APInex', key: 'APINEX_API_KEY' },
+  { id: 'nvidia', name: 'NVIDIA', key: 'NVIDIA_API_KEY' },
   { id: 'gemini', name: 'Gemini', key: 'GEMINI_API_KEY' },
   { id: 'openai', name: 'OpenAI', key: 'OPENAI_API_KEY' },
   { id: 'anthropic', name: 'Anthropic', key: 'ANTHROPIC_API_KEY' },
@@ -397,6 +398,15 @@ export function ModelsPage() {
               </p>
               <KeyField name="APINEX_API_KEY" onChange={setKeyHas('APINEX_API_KEY')} />
               <ApinexPanel />
+            </>
+          )}
+          {prov === 'nvidia' && (
+            <>
+              {head('NVIDIA')}
+              <p className="mb-3 text-xs text-muted">
+                مجاني بمفتاحك من build.nvidia.com (حد سرعة حوالي 40 طلب بالدقيقة ورصيد محدود). بيدخل بآخر المجاني، وبتقدر تختار موديلاتو من قائمة «الموديل».
+              </p>
+              <KeyField name="NVIDIA_API_KEY" onChange={setKeyHas('NVIDIA_API_KEY')} verifyLabel="جرّب المفتاح + اسحب الموديلات" verify={() => window.api.platforms.pull('nvidia')} />
             </>
           )}
           {prov === 'openrouter' && (

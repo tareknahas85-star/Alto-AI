@@ -25,7 +25,9 @@ export function noteModelFailure(model: string, message: string): void {
     changed = true
   } else if (/\b402\b|Make a single top-up|Daily check-in required/i.test(message)) {
     // 402 = الموديل يحتاج شحن أو check-in (apinex المجاني): ما بنعيد تجربته كل طلب، ينحجب 24 ساعة.
-    h.blocked[model] = Date.now() + 24 * 3600 * 1000
+    // 5.21.55: the check-in / top-up is per ACCOUNT, not per model: block the whole provider (and only it, so one fix frees all) instead of failing on 30 models one by one (the log showed 100+ identical 402s).
+    if (model.startsWith('apinex:')) h.blocked['provider:apinex'] = Date.now() + (/check-in/i.test(message) ? 4 : 24) * 3600 * 1000
+    else h.blocked[model] = Date.now() + 24 * 3600 * 1000
     changed = true
   } else if (/credit balance is too low|insufficient[_ ]?quota|You need a subscription/i.test(message)) {
     // The provider says the account has no credit or plan: retrying on every request only adds delay.
@@ -39,8 +41,9 @@ export function noteModelFailure(model: string, message: string): void {
     h.blocked[model] = Date.now() + 24 * 3600 * 1000
     changed = true
   } else if (/no longer available to new users|is not found for API version|not supported for generateContent|Multiturn chat is not enabled|model_not_found|The model .{0,80} does not exist/i.test(message)) {
-    // 5.21.34: the model is gone or cannot hold a conversation: skip it for 24h instead of failing on it in every request.
-    h.blocked[model] = Date.now() + 24 * 3600 * 1000
+    // 5.21.34: the model is gone or cannot hold a conversation: skip it instead of failing on it in every request.
+    // 5.21.58: 7 days, not 24h: a retired model does not come back, and the daily retry showed a reviewer 404 warning in the chat every morning.
+    h.blocked[model] = Date.now() + 7 * 24 * 3600 * 1000
     changed = true
   }
   if (changed) writeJson(FILE, h)
@@ -86,11 +89,22 @@ export function rateLimitWaitSec(model: string): number {
   return lim && lim.until > Date.now() ? Math.ceil((lim.until - Date.now()) / 1000) : 0
 }
 
+// 5.21.46: when the free chain is exhausted, how long until a free model is worth trying again (a cooldown ends soon; the OpenRouter daily cap ends at UTC midnight).
+export function freeResumeInfo(): { sec: number; kind: 'short' | 'daily' } {
+  const h = load()
+  const now = Date.now()
+  const cool = Object.values(h.limited).map((l) => l.until - now).filter((x) => x > 0)
+  if (cool.length) return { sec: Math.max(5, Math.ceil(Math.min(...cool) / 1000)), kind: 'short' }
+  if (h.freeUntil > now) return { sec: Math.ceil((h.freeUntil - now) / 1000), kind: 'daily' }
+  return { sec: 30, kind: 'short' }
+}
+
 // The user pressed a test button: forget any block on this model so it is tried for real.
 export function clearModelBlock(model: string): void {
   const h = load()
-  if (h.blocked[model] === undefined && h.limited[model] === undefined) return
+  if (h.blocked[model] === undefined && h.limited[model] === undefined && !(model.startsWith('apinex:') && h.blocked['provider:apinex'])) return
   delete h.blocked[model]
+  if (model.startsWith('apinex:')) delete h.blocked['provider:apinex']
   delete h.limited[model]
   writeJson(FILE, h)
 }
@@ -109,6 +123,7 @@ export function modelBlockReason(model: string): string | null {
   const now = Date.now()
   const isOpenRouterFree = model.endsWith(':free') || model === 'openrouter/free'
   if (isOpenRouterFree && h.freeUntil > now) return 'free-daily-limit'
+  if (model.startsWith('apinex:') && (h.blocked['provider:apinex'] ?? 0) > now) return 'blocked'
   if ((h.blocked[model] ?? 0) > now) return 'blocked'
   if ((h.limited[model]?.until ?? 0) > now) return 'rate-limited'
   return null

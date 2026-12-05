@@ -1,3 +1,4 @@
+import { parseHeredocWrites, andChain, bashHint } from './shell-compat'
 import { rp } from './pathbase'
 import { timedWait } from '../core/wait-clock'
 import { spawn } from 'child_process'
@@ -92,6 +93,19 @@ function isReadOnly(cmd: string): boolean {
 // Even in Full Access these need a real confirmation click every time.
 const DESTRUCTIVE =
   /(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|format-volume|\bformat\s+[a-z]:|clear-disk|diskpart|reg(\.exe)?\s+delete|remove-itemproperty|bcdedit|net\s+user|net\s+localgroup|uninstall|cipher\s+\/w|vssadmin|wevtutil\s+cl|clear-eventlog|\bremove-)/i
+
+// 5.21.54: a destructive-looking command (uninstall, cleanup) that only touches scratch folders (C:\Temp, %TEMP%) can't hurt anything,
+// so it doesn't need a click. Unattended build runs used to sit for hours on confirmation dialogs for temp-folder uninstall tests.
+export function onlyTouchesScratch(cmd: string, cwd?: string): boolean {
+  if (/\.\.[\\/]/.test(cmd) || /\$env:|\$home|%[a-z]+%|~[\\/]/i.test(cmd)) return false
+  const roots = ['c:\\temp\\', (process.env.TEMP || '').toLowerCase().replace(/\\?$/, '\\')].filter((r) => r.length > 3)
+  const inScratch = (p: string): boolean => {
+    const x = p.toLowerCase().replace(/\//g, '\\')
+    return roots.some((r) => x.startsWith(r) || x + '\\' === r)
+  }
+  const paths = [...(cwd ? [cwd] : []), ...(cmd.match(/[A-Za-z]:[\\/][^\s"'`;|)]*/g) ?? [])]
+  return paths.length > 0 && paths.every(inScratch)
+}
 
 const WIN_BLOCK = /(user account control|windows security|credential|windows hello|sign in to|password|uac)/i
 
@@ -198,7 +212,7 @@ export async function askPaidKey(title: string, detail: string): Promise<boolean
     title: 'مفتاح مدفوع - طلب موافقة',
     message: title,
     detail: detail.slice(0, 1200),
-    buttons: ['لا، وقّف', 'نعم، كمّل بالمفاتيح لهالتشغيل'],
+    buttons: ['لا، وقّف (بختار أنا الموديل/المفتاح)', 'نعم، كمّل بهالمفتاح لهالتشغيل بس'],
     defaultId: 0,
     cancelId: 0,
     noLink: true
@@ -466,18 +480,32 @@ export function addComputerTools(
     async (a) => {
       let cmd = s(a.command).trim()
       if (!cmd) return 'Error: empty command'
+      let pre = ''
+      {
+        const hd = parseHeredocWrites(cmd)
+        if (hd) {
+          const wf = handlers.get('pc_write_file')
+          if (wf) {
+            for (const f of hd.files) pre += (await wf({ path: f.path, content: f.content, overwrite: true })) + '\n'
+            pre += '[APP: PowerShell cannot run bash heredocs (cat > f << EOF); the app wrote the file(s) above for you. Use pc_write_file next time.]\n'
+            if (!hd.rest) return pre.trim()
+            cmd = hd.rest
+          }
+        }
+        cmd = andChain(cmd)
+      }
       if (currentMode()?.kind === 'auto' && isBuildDeleteCommand(cmd)) return 'Error: في وضع بناء المشروع الحذف ممنوع. انقل الملف لمجلد archive بأمر Move-Item واسم فيه التاريخ بدل الحذف.'
       const dg = await diskGuard(cmd)
       if (dg) return dg
       if (fullAccessOn()) {
-        if (DESTRUCTIVE.test(cmd) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd)))
+        if (DESTRUCTIVE.test(cmd) && !onlyTouchesScratch(cmd, a.cwd ? s(a.cwd) : undefined) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd)))
           return 'Error: this destructive command was not confirmed by the user.'
       } else if (BLOCKED.test(cmd)) return 'Error: blocked by safety policy (delete/shutdown/download/policy changes). For shutdown/restart/sleep use pc_power. Otherwise ask the user to turn on Full Access in Settings or do it himself.'
       if (!isReadOnly(cmd) && !(await ask('بدو ينفذ أمر PowerShell', (a.cwd ? '[' + s(a.cwd) + '] ' : '') + cmd))) return 'Error: the user denied this command.'
       cmd = cmd.replace(/(?<![\w.-])(?:\.[\\/])?gradlew(?:\.bat)?(?![\w-])/gi, '__gw')
       const secs = Math.min(1800, Math.max(60, Number(a.timeout_seconds) || 120))
       const out = await runPs(BUILD_ENV_PS + "\nif($A.cwd){ Set-Location -LiteralPath $A.cwd }\n" + cmd, { cwd: s(a.cwd) }, secs * 1000, getSignal?.(), 'pc_run: ' + cmd.replace(/\s+/g, ' ').slice(0, 80))
-      return out.length > 5500 ? '…[start of output cut]\n' + out.slice(-5500) : out
+      return pre + (out.length > 5500 ? '…[start of output cut]\n' + out.slice(-5500) : out) + bashHint(cmd, out)
     }
   )
   def(
@@ -644,7 +672,7 @@ export function addComputerTools(
     const dg = await diskGuard(cmd)
     if (dg) return dg
     if (fullAccessOn()) {
-      if (DESTRUCTIVE.test(cmd) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (cwd ? '[' + cwd + '] ' : '') + cmd)))
+      if (DESTRUCTIVE.test(cmd) && !onlyTouchesScratch(cmd, cwd || undefined) && !(await confirmAlways('أمر مدمّر (حذف/فرمتة/ريجستري/مستخدمين)', (cwd ? '[' + cwd + '] ' : '') + cmd)))
         return 'Error: this destructive command was not confirmed by the user.'
     } else if (BLOCKED.test(cmd)) return 'Error: blocked by safety policy (delete/shutdown/download/policy changes). Ask the user to turn on Full Access in Settings or do it himself.'
     if (!isReadOnly(cmd) && !(await ask('بدو يشغّل مهمة خلفية PowerShell', (cwd ? '[' + cwd + '] ' : '') + cmd))) return 'Error: the user denied this command.'

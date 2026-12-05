@@ -4,6 +4,8 @@ export type SideStateInfo = { open: boolean; url: string | null; width: number; 
 export type SideViewInfo = { open: boolean; host: string; zoom: number; font: string; reader: boolean; bookmarked: boolean; local: boolean }
 export type SideImportSource = { id: string; browser: string; label: string; profile: string; name: string; hasHistory: boolean; hasBookmarks: boolean }
 export type CheckItemInfo = { id: string; label: string; state: 'ok' | 'fail' | 'skip'; message: string; ms: number }
+export type NetResultInfo = { id: string; name: string; ok: boolean; ms: number; status?: number; error?: string; anchor?: boolean }
+export type NetDiagnosisInfo = { verdict: 'ok' | 'slow' | 'provider-down' | 'internet-down'; down: string[]; message: string; results: NetResultInfo[]; at: number }
 export type CheckResultInfo = { kind: string; items: CheckItemInfo[]; ok: number; fail: number; skipped: number; cancelled: boolean }
 export type PrefsInfo = { locationEnabled: boolean; learningEnabled: boolean; learningPaused: boolean; onboardingDone: boolean; interests: string[]; catalogEnabled: string[]; askBeforeNewTools: boolean; approvedTools: string[]; securityToolsEnabled: boolean; autoMemoryEnabled: boolean }
 export type LearnRing = { id: string; label: string; pct: number; detail: string; editable?: { kind: 'lang' | 'length' | 'tone'; options: { value: string; label: string }[]; current: string } }
@@ -60,7 +62,7 @@ export type MasterScanStatus = {
   entries: { id: string; label: string; total: number; parsed: number; tools: number; type: number; errors: number; avgMs: number; at: number; qualified: boolean; error?: string }[]
 }
 export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean }
-export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; skillHint?: { tools: string[] } }
+export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
 export type MasterMemoryView = { projects: ProjectMemoryInfo[]; general: { text: string; at: number }[]; conflicts: { kind: string; detail: string }[] }
 export type ProjectInfo = { id: string; name: string; path: string; confidential?: boolean }
@@ -140,6 +142,9 @@ declare global {
   interface Window {
     electron: ElectronAPI
     api: {
+      net: {
+        probe: (force?: boolean) => Promise<NetDiagnosisInfo>
+      }
       check: {
         run: (kind: 'mcp' | 'tools' | 'connectors' | 'models') => Promise<CheckResultInfo | null>
         cancel: (kind: string) => Promise<boolean>

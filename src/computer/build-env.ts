@@ -3,6 +3,8 @@
 // downloaded on the machine when the project has no wrapper (and steps into a nested Gradle project folder).
 export const BUILD_ENV_PS = String.raw`
 $ErrorActionPreference='Continue'
+# 5.21.54: Windows PowerShell 5.1 writes UTF-16 for > / Out-File and ANSI for Set-Content: Node, Python and git then see garbage ('i\0m\0p\0o\0r\0t') and the model loops on it. Force UTF-8.
+$PSDefaultParameterValues['Out-File:Encoding']='utf8'; $PSDefaultParameterValues['Set-Content:Encoding']='utf8'; $PSDefaultParameterValues['Add-Content:Encoding']='utf8'
 $u=$env:USERPROFILE
 function __fixenv {
 $u=$env:USERPROFILE

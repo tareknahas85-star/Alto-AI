@@ -12,6 +12,7 @@ import { TelegramPanel } from './TelegramPanel'
 import { RemotePanel } from './RemotePanel'
 import { TransferPanel } from './TransferPanel'
 import { UpdatePanel } from './UpdatePanel'
+import { ProviderHealthPanel } from './ProviderHealthPanel'
 import { MasterTestPanel } from './MasterTestPanel'
 
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY'] as const
@@ -115,6 +116,7 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
             <RemotePanel />
             <TransferPanel />
             <UpdatePanel />
+            <ProviderHealthPanel />
             <MasterTestPanel />
           </>
         )}
