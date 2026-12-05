@@ -1,6 +1,14 @@
 import { isGoAhead, isDelegated, routingInput, carriedRequest, delegationHint, modelInput, DELEGATED_HINT, GO_AHEAD_HINT } from '../src/core/delegation'
 import { LYRIA_MODEL, lyriaAudio, lyriaRequest } from '../src/core/lyria'
 import { TRANSLATE_LANGS, TRANSLATE_MODEL, isTranslateLang, translateSetup } from '../src/core/live-translate'
+import './net-health.test'
+import './review-evidence.test'
+import './free-wait.test'
+import './system-fold.test'
+import './hand-pick.test'
+import './context-slim.test'
+import './nvidia.test'
+import './stuck-guard.test'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'fs'
@@ -847,6 +855,11 @@ test('reply-quality: loop, stall, refusal and build-claim checks', () => {
   assert.equal(hasBuildProof([]), false)
   assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npm run build"}', out: 'built in 2s' }]), true)
   assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npx tsc -b"}', out: "src/a.tsx(1,1): error TS1005: '}' expected" }]), false)
+  // عدّادات سليمة ('fail 0' / '0 failed') ما هي فشل، لكن فشل حقيقي لسا فشل
+  assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npm test"}', out: 'ℹ tests 7\nℹ pass 7\nℹ fail 0\nℹ cancelled 0' }]), true)
+  assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npx vitest run"}', out: 'Tests  12 passed, 0 failed' }]), true)
+  assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npm test"}', out: 'ℹ pass 2\nℹ fail 5' }]), false)
+  assert.equal(hasBuildProof([{ key: 'pc_run{"command":"npm test"}', out: '3 failed, 4 passed' }]), false)
 })
 
 test('reply-quality: weak models and claimed ports', () => {
@@ -1468,6 +1481,16 @@ test('model health: a model that is no longer available or has no multi-turn is 
   assert.equal(modelBlockReason('t-net'), null)
 })
 
+test('model health: one apinex 402 check-in blocks every apinex model (provider level), other providers stay open, a test button clears it', () => {
+  noteModelFailure('apinex:free/glm-5.3', '402 Daily check-in required to use free models. Please visit https://apinex.bond/overview')
+  assert.equal(modelBlockReason('apinex:free/glm-5.3'), 'blocked')
+  assert.equal(modelBlockReason('apinex:free/hy4'), 'blocked')
+  assert.equal(modelBlockReason('nvidia:nvidia/nemotron-3-ultra-550b-a55b'), null)
+  clearModelBlock('apinex:free/hy4')
+  assert.equal(modelBlockReason('apinex:free/glm-5.3'), null)
+  assert.equal(modelBlockReason('apinex:free/hy4'), null)
+})
+
 // ---- 5.21.34: scrambled Arabic PDF text is refused
 import { looksScrambledArabic } from '../src/tools/file-tools'
 
@@ -1595,7 +1618,40 @@ test('cost gate: a paid key needs one yes per run, "free only" blocks it, a hand
   assert.equal((await g2('apinex:free/a')).ok, true)
   asked = 0
   const g3 = mk('free-only', true)
-  assert.equal((await g3('gpt-4o')).ok, false)
-  assert.equal(asked, 0)
+  // 5.21.55: «free-only» no longer blocks silently: it asks, and a yes lets the paid model through.
+  assert.equal((await g3('gpt-4o')).ok, true)
+  assert.equal(asked, 1)
   assert.equal((await g3('gpt-hand')).ok, true)
+})
+
+// ---- 5.21.54: bash syntax sent to Windows PowerShell 5.1 is translated instead of failing in a loop
+import { parseHeredocWrites, andChain, bashHint } from '../src/computer/shell-compat'
+
+test('shell compat: heredoc file writes are parsed, other commands are kept, plain commands are untouched', () => {
+  const one = parseHeredocWrites("cat > C:\\Temp\\a\\x.js << 'EOF'\nconsole.log(1)\nline2\nEOF")
+  assert.ok(one)
+  assert.equal(one!.files.length, 1)
+  assert.equal(one!.files[0].path, 'C:\\Temp\\a\\x.js')
+  assert.equal(one!.files[0].content, 'console.log(1)\nline2\n')
+  assert.equal(one!.rest, '')
+  const two = parseHeredocWrites("mkdir C:\\Temp\\a\ncat > \"C:\\Temp\\a\\y.txt\" <<EOF\nhello\nEOF\nnode C:\\Temp\\a\\x.js\ncat > C:\\Temp\\a\\z.txt << 'END'\nz\nEND")
+  assert.equal(two!.files.map((f) => f.path).join('|'), 'C:\\Temp\\a\\y.txt|C:\\Temp\\a\\z.txt')
+  assert.equal(two!.rest, 'mkdir C:\\Temp\\a\nnode C:\\Temp\\a\\x.js')
+  assert.equal(parseHeredocWrites('node -v'), null)
+  assert.equal(parseHeredocWrites("cat > f.txt << 'EOF'\nno terminator"), null)
+})
+
+test('shell compat: && becomes a PowerShell 5.1 chain only outside quotes', () => {
+  assert.equal(andChain('cd C:\\x && node -v'), 'cd C:\\x; if ($?) { node -v }')
+  assert.equal(andChain('a && b && c'), 'a; if ($?) { b; if ($?) { c } }')
+  assert.equal(andChain('echo "a && b"'), 'echo "a && b"')
+  assert.equal(andChain("node -e 'x && y'"), "node -e 'x && y'")
+  assert.equal(andChain('node -v'), 'node -v')
+  assert.equal(andChain('a &&'), 'a &&')
+})
+
+test('shell compat: the bash hint only shows for a bash-looking command that really failed', () => {
+  assert.match(bashHint('ls -la x', 'A parameter cannot be found that matches parameter name la'), /PowerShell 5\.1/)
+  assert.equal(bashHint('node test.js', 'ParserError something'), '')
+  assert.equal(bashHint('ls -la x', 'file1\nfile2'), '')
 })

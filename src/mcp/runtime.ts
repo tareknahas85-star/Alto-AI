@@ -266,7 +266,7 @@ const SEARCHY = /search|crawl|fetch|browse|web|ddg|duckduckgo|expand_link/i
 
 // Builds the tool list for one request: a keyword-shortlisted slice of the MCP tools, plus read-only file tools
 // confined to the active project folder (only when a project is active).
-export async function buildToolset(userInput: string, projectPath?: string, opts: { fresh?: boolean; confidential?: boolean } = {}): Promise<Toolset | null> {
+export async function buildToolset(userInput: string, projectPath?: string, opts: { fresh?: boolean; confidential?: boolean; lean?: boolean } = {}): Promise<Toolset | null> {
   const disabled = readState().disabledTools
   const defs: OpenAI.Chat.ChatCompletionTool[] = []
   const handlers = new Map<string, (a: Record<string, unknown>) => Promise<string>>()
@@ -447,7 +447,53 @@ export async function buildToolset(userInput: string, projectPath?: string, opts
       if (locked.length) lines.push(`(locked until the user enables write access for: ${locked.join(', ')} — tell him to switch it on in Settings > Connectors)`)
       return (ok.length ? 'These tools are now callable:\n' : 'Nothing callable.\n') + lines.join('\n')
     })
-  }  return {
+  }
+  // 5.21.55: build/project mode sent ~60 tool definitions (about 11K tokens) with EVERY round, so a 100-round build burned >1M tokens on definitions alone.
+  // Offer a small core; find_tool unlocks the rest (built-in and MCP) on demand.
+  if (opts.lean) {
+    const CORE = new Set(['pc_run', 'pc_read_file', 'pc_write_file', 'pc_list_dir', 'pc_job_start', 'pc_job_status', 'pc_job_log', 'pc_job_stop', 'readFile', 'listFiles', 'web_search', 'web_fetch', 'file_search', 'pc_lessons', 'find_tool'])
+    const held = new Map<string, OpenAI.Chat.ChatCompletionTool>()
+    for (let i = defs.length - 1; i >= 0; i--) {
+      const fn = (defs[i] as { function?: { name?: string; description?: string } }).function
+      const nm = fn?.name ?? ''
+      if (!CORE.has(nm) && handlers.has(nm)) {
+        held.set(nm, defs[i])
+        defs.splice(i, 1)
+      } else if (!CORE.has(nm) && byName.has(nm)) {
+        // keyword-shortlisted MCP tools (up to 12 big schemas, ~25K chars) matched on words like "build"/"list"/"text" and had nothing to do with the task: find_tool brings them back when really needed.
+        byName.delete(nm)
+        defs.splice(i, 1)
+      } else if (CORE.has(nm) && fn?.description && fn.description.length > 420) fn.description = fn.description.slice(0, 420) + '...'
+    }
+    if (held.size) {
+      const prev = handlers.get('find_tool')
+      const desc = 'Unlock more tools. Built-in ones held back to save tokens: ' + [...held.keys()].join(', ') + '. Describe what you need in ENGLISH keywords (e.g. "screenshot click window", "zip extract", "office docx create", "gmail search"). Matching tools become callable right after.'
+      const existing = defs.find((d) => (d as { function?: { name?: string } }).function?.name === 'find_tool') as { function: { description?: string } } | undefined
+      if (existing) existing.function.description = desc
+      else defs.push({ type: 'function', function: { name: 'find_tool', description: desc, parameters: { type: 'object', properties: { query: { type: 'string', description: 'English keywords for the capability needed' } }, required: ['query'] } } })
+      handlers.set('find_tool', async (a) => {
+        const qw = new Set(String(a.query ?? '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+        const hits = [...held.entries()]
+          .map(([nm, d]) => {
+            const hay = (nm.replace(/[_-]/g, ' ') + ' ' + ((d as { function?: { description?: string } }).function?.description ?? '')).toLowerCase()
+            let sc = 0
+            for (const w of qw) if (hay.includes(w)) sc += nm.toLowerCase().includes(w) ? 3 : 1
+            return { nm, d, sc }
+          })
+          .filter((x) => x.sc > 0)
+          .sort((x, y) => y.sc - x.sc)
+          .slice(0, 6)
+        for (const h of hits) {
+          defs.push(h.d)
+          held.delete(h.nm)
+        }
+        const own = hits.length ? 'These built-in tools are now callable:\n' + hits.map((h) => '- ' + h.nm).join('\n') : ''
+        const rest = prev ? await prev(a) : ''
+        return [own, rest].filter(Boolean).join('\n') || 'No tool matches these keywords. Try other English words.'
+      })
+    }
+  }
+  return {
     defs,
     notes,
     call: async (name, args) => {

@@ -40,9 +40,9 @@ const CHAT_MODES: { id: 'chat' | 'project' | 'council'; label: string; hint: str
 const activeChatMode = (mode: ChatMode): string => (mode.kind === 'free' ? 'chat' : mode.kind === 'auto' ? 'project' : mode.kind === 'council' ? 'council' : '')
 // القائمة تتبع الوضع: المحادثة العادية تعرض المجاني والمدفوع (المدفوع بيصير اختيار موديل محدد وبيصرف).
 // المجلس بدون كاتب/ناقد: مدفوع بس.
-// قائمة المنفّذ/المراجع: موديلات مخصصة بمفتاح + حسابات مسجّلة (Claude وChatGPT). المجاني والمحلي مستثنيين.
+// قائمة المنفّذ/المراجع: موديلات مخصصة بمفتاح + حسابات مسجّلة (Claude وChatGPT). المجاني والمحلي مستثنيين (إلا موديلات NVIDIA المجانية، 5.21.52).
 const roleOk = (p: { value: string; tier: string; keyed?: boolean }): boolean =>
-  p.keyed === true || p.tier === 'SUBSCRIPTION'
+  p.keyed === true || p.tier === 'SUBSCRIPTION' || p.value.startsWith('nvidia:')
 
 // خيارات المنفّذ/المراجع: كل خيار مكتوب جنبه «مفتاح» (API) أو «حساب مسجل» (تسجيل دخول). Gemini (Antigravity) بيشتغل بمفتاح دايماً.
 const roleOptions = (list: { value: string; label: string; tier?: string }[]): ReactElement => {
@@ -489,6 +489,30 @@ function MetaBar({ meta }: { meta: string }): ReactElement {
 }
 
 function StatusChips(): ReactElement | null {
+  // 5.21.45: internet / provider health chip (Net-Watch idea): green = fine, yellow = slow, red = no internet or a provider is down.
+  const [net, setNet] = useState<Awaited<ReturnType<typeof window.api.net.probe>> | null>(null)
+  const [offline, setOffline] = useState(typeof navigator !== 'undefined' && !navigator.onLine)
+  useEffect(() => {
+    let alive = true
+    const run = (force: boolean): void => {
+      window.api.net.probe(force).then((x) => alive && setNet(x)).catch(() => undefined)
+    }
+    run(false)
+    const id = setInterval(() => run(false), 30000)
+    const on = (): void => {
+      setOffline(false)
+      run(true)
+    }
+    const off = (): void => setOffline(true)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => {
+      alive = false
+      clearInterval(id)
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [])
   const [st, setSt] = useState<{ key: boolean; ollama: boolean; localMaster: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } } | null>(null)
   useEffect(() => {
     let alive = true
@@ -503,6 +527,22 @@ function StatusChips(): ReactElement | null {
     }
   }, [])
   if (!st) return null
+  const nv: { dot: string; label: string; tip: string } | null = offline
+    ? { dot: 'bg-danger', label: 'النت مقطوع', tip: 'الجهاز مو متصل بالشبكة' }
+    : !net
+      ? null
+      : {
+          dot: net.verdict === 'ok' ? 'bg-success' : net.verdict === 'slow' ? 'bg-warning' : 'bg-danger',
+          label:
+            net.verdict === 'ok'
+              ? 'النت شغّال'
+              : net.verdict === 'slow'
+                ? 'النت بطيء'
+                : net.verdict === 'internet-down'
+                  ? 'النت مقطوع'
+                  : 'واقع: ' + net.down.join('، '),
+          tip: net.message + '\n' + net.results.map((r) => r.name + ': ' + (r.ok ? r.ms + 'ms' : r.error ?? 'فشل')).join('\n')
+        }
   const dot = (ok: boolean): string => (ok ? 'bg-success' : 'bg-danger')
   const item = (ok: boolean, label: string): ReactElement => (
     <Chip>
@@ -511,11 +551,18 @@ function StatusChips(): ReactElement | null {
   )
   return (
     <>
+      {nv && (
+        <span title={nv.tip}>
+          <Chip>
+            <span className={`inline-block h-2 w-2 rounded-full ${nv.dot}`} /> {nv.label}
+          </Chip>
+        </span>
+      )}
       {item(st.key, 'OpenRouter')}
       {item(st.ollama, 'Ollama')}
       {item(st.localMaster, 'ماستر محلي')}
       {item(st.mcpTotal === 0 || st.mcpOn > 0, `MCP ${st.mcpOn}/${st.mcpTotal}`)}
-      {item(!st.free.limited && st.free.count < st.free.limit - 5, st.free.limited ? '🆓 خلصت كوتا اليوم' : `🆓 ${st.free.count}/${st.free.limit} اليوم`)}
+      {item(!st.free.limited && st.free.count < st.free.limit - 5, st.free.limited ? '🆓 OpenRouter المجاني خلص اليوم (باقي المزودين شغّالين)' : `🆓 OpenRouter المجاني ${st.free.count}/${st.free.limit} اليوم`)}
     </>
   )
 }

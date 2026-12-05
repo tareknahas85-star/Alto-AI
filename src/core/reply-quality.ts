@@ -34,9 +34,14 @@ export function badReplyReason(text: string): string | null {
 // ادّعاء نجاح بناء/اختبار.
 export const BUILD_TEST_CLAIM = /(✅|تمّ?|نجح|ناجح|اشتغل|passed|success)[^\n]{0,50}(build|بناء|tsc|typecheck|lint|اختبار|test)|(build|بناء|tsc|typecheck|اختبار|tests?)[^\n]{0,40}(✅|نجح|ناجح|passed|success)/i
 
+// عدّادات سليمة متل 'fail 0' (node --test) أو '0 failed' (jest/vitest) ما لازم تنحسب فشل.
+function benignCounters(out: string): string {
+  return out.replace(/\b(?:fail(?:ed|ures?)?|errors?)\s*[:=]?\s*0\b/gi, '').replace(/\b0\s+(?:failed|failures?|errors?)\b/gi, '')
+}
+
 // هل في بين استدعاءات الأدوات أمر build/test/tsc فعلي ناتجو بدون أخطاء؟
 export function hasBuildProof(calls: { key: string; out: string }[]): boolean {
-  return calls.some((c) => /build|tsc|vitest|jest|pytest|npm\s+(run\s+)?test|lint|typecheck|dotnet\s+(build|test)|go\s+(build|test)|cargo\s+(build|test)/i.test(c.key) && !/error\s+TS\d+|ERR!|\bFAIL(ED)?\b|exit code:?\s*[1-9]|Exit:?\s*[1-9]/i.test(c.out))
+  return calls.some((c) => /build|tsc|vitest|jest|pytest|npm\s+(run\s+)?test|lint|typecheck|dotnet\s+(build|test)|go\s+(build|test)|cargo\s+(build|test)/i.test(c.key) && !/error\s+TS\d+|ERR!|\bFAIL(ED)?\b|exit code:?\s*[1-9]|Exit:?\s*[1-9]/i.test(benignCounters(c.out)))
 }
 
 // موديلات خفيفة: ما بتنفّذ مهام بناء بأدوات الجهاز بثقة (وضع بناء مشروع).

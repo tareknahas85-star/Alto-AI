@@ -9,6 +9,7 @@ import { rankedFreeModels } from './free-best'
 import { pinnedFree } from './free-pin'
 import { CUSTOM_PREFIX } from './custom-models'
 import { apinexFreeIds, hasApinexKey } from './apinex'
+import { nvidiaFreeIds, hasNvidiaKey } from './nvidia'
 import { freeFirst } from './free-provider'
 import type { Prefer } from './custom-order'
 
@@ -21,7 +22,8 @@ const tier = (t: 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE', prefer: Pr
   const openRouterBest = [...(pinned ? [pinned] : []), ...rankedFreeModels(4).filter((m) => m !== pinned)]
   // APInex free models join the free tier when a key is set. The user chooses which source goes first.
   const apinexBest = hasApinexKey() ? apinexFreeIds().slice(0, 4) : []
-  const best = freeFirst() === 'apinex' ? [...apinexBest, ...openRouterBest] : [...openRouterBest, ...apinexBest]
+  const nvidiaBest = hasNvidiaKey() ? nvidiaFreeIds().slice(0, 3) : []
+  const best = [...(freeFirst() === 'apinex' ? [...apinexBest, ...openRouterBest] : [...openRouterBest, ...apinexBest]), ...nvidiaBest]
   return [...best, ...base.filter((m) => !best.includes(m))]
 }
 

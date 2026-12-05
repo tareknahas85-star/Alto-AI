@@ -34,6 +34,9 @@ const api = {
     info: (p: string): Promise<{ name: string; size: number } | null> => ipcRenderer.invoke('media:info', p),
     open: (p: string, reveal?: boolean): Promise<boolean> => ipcRenderer.invoke('media:open', p, !!reveal)
   },
+  net: {
+    probe: (force?: boolean) => ipcRenderer.invoke('net:probe', force === true)
+  },
   check: {
     run: (kind: 'mcp' | 'tools' | 'connectors' | 'models') => ipcRenderer.invoke('check:run', kind),
     cancel: (kind: string): Promise<boolean> => ipcRenderer.invoke('check:cancel', kind),

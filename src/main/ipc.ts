@@ -6,14 +6,15 @@ import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
 import { ensureOllama } from '../core/ollama'
 import { calculateSavedCost } from '../core/fallback'
-import { costClassOf, COST_LABEL } from '../core/cost-policy'
+import { costClassOf, COST_LABEL, getCostPolicy } from '../core/cost-policy'
+import { freeResumeInfo } from '../core/model-health'
 import { executeWithSkill } from '../skills/executor'
 import { runCouncil, resetCouncilTrace, getLastCouncilTrace, type CouncilInfo } from '../core/council'
 import { CLAUDE_CLI, CLAUDE_CLI_MODELS, claudeCliPath, cliModelName, isCliModel } from '../core/cli-models'
 import { CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, codexCliPath, codexModelsList, geminiCliPath } from '../core/cli-agent'
 import { subscriptionEnginesEnabled } from '../core/feature-flags'
 import { registerManagementHandlers } from './management'
-import { activeProject, getConversation, listProjects, saveConversation } from '../core/workspace'
+import { activeProject, buildProject, getConversation, listProjects, saveConversation, setTabProject } from '../core/workspace'
 import { listAgents } from '../core/agents'
 import { missingFileClaims, claimsWarning } from '../core/claims'
 import { setScheduleRunner, startScheduler } from '../core/scheduler'
@@ -38,6 +39,7 @@ import { notifyDone } from '../core/telegram'
 import { startTelegramInbound, TG_TAB } from '../core/telegram-in'
 import { registerConnectorsHandlers } from './connectors-ipc'
 import { registerHealthCheck } from './healthcheck'
+import { registerNetHealthHandlers } from './netcheck'
 import { registerLearnHandlers } from './learn-ipc'
 import { registerNotebookIpc, setNotebookRunner } from './notebook-ipc'
 import { registerVoiceIpc } from './voice-ipc'
@@ -53,12 +55,13 @@ import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStage
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
+import { nvidiaFreeIds, hasNvidiaKey, startNvidiaWatch } from '../core/nvidia'
 import { badReplyReason } from '../core/reply-quality'
 import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews } from '../core/custom-models'
 import { getApiKey, setApiKey } from '../store/secure-store'
 import { isGoAhead, routingInput } from '../core/delegation'
 
-const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY', 'VIRUSTOTAL_API_KEY'] as const
+const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'NVIDIA_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY', 'VIRUSTOTAL_API_KEY'] as const
 type KeyName = (typeof KEY_NAMES)[number]
 
 function isKeyName(k: unknown): k is KeyName {
@@ -111,6 +114,7 @@ export function registerIpcHandlers(): void {
   registerPlatformHandlers()
   registerProviderCheck()
   registerHealthCheck()
+  registerNetHealthHandlers()
   registerLearnHandlers()
   registerFreeProbeHandlers()
   void ensureOllama()
@@ -155,6 +159,7 @@ export function registerIpcHandlers(): void {
       .map((m) => ({ value: m.id, label: (m.name || m.id) + ' (OpenRouter)', tier: m.tier })),
     // 5.18.0: موديلات apinex المجانية بقائمة المحادثة (مجرد ما يكون مفتاحو موجود).
     ...(hasApinexKey() ? apinexFreeIds().map((id) => ({ value: id, label: id.replace(/^apinex:/, '') + ' (apinex)', tier: 'TIER_1_FREE' })) : []),
+    ...(hasNvidiaKey() ? nvidiaFreeIds().map((id) => ({ value: id, label: id.replace(/^nvidia:/, '') + ' (NVIDIA)', tier: 'TIER_1_FREE' })) : []),
     // 5.18.0: موديلات Hugging Face المجانية يلي بتدعم الأدوات (بعد سحب القائمة من الإعدادات).
     ...hfFreeCached().filter((m) => m.tools).map((m) => ({ value: 'hf:' + m.id, label: m.id + ' (HF)', tier: 'TIER_1_FREE' })),
     // Subscription accounts through their official CLI: hidden unless TRL_DEV_SUBSCRIPTION_ENGINES=1 (انظر feature-flags.ts).
@@ -196,11 +201,19 @@ export function registerIpcHandlers(): void {
 
   type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean }
 
-  const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts) => {
+  // 5.21.46: a "free only" project never stops at the paid question: the UI waits for the free models to come back and continues by itself.
+const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; waitSec?: number; waitKind?: string } => {
+  if (!none || getCostPolicy(projectPath) !== 'free-only') return {}
+  const w = freeResumeInfo()
+  return { freeOnly: true, waitSec: w.sec, waitKind: w.kind }
+}
+
+const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts) => {
     // OpenRouter اختياري (انظر Onboarding): نكتفي بوجود أي مسار قابل للتشغيل، مش بمفتاح OpenRouter لحاله.
     const hasAnyRoute =
       !!process.env.OPENROUTER_API_KEY ||
       !!process.env.APINEX_API_KEY ||
+      !!process.env.NVIDIA_API_KEY ||
       !!process.env.GEMINI_API_KEY ||
       !!process.env.OPENAI_API_KEY ||
       listCustomModelViews().some((m) => m.enabled && m.hasKey) ||
@@ -286,6 +299,7 @@ export function registerIpcHandlers(): void {
           if (signal.aborted) return { content: '', cancelled: true }
           console.log('[UI] Analysis:', analysis)
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
+          setTabProject(project)
           const projectCtx = project ? buildProjectContext(project) : undefined
           const mem = memoryPrompt(projectId)
           const mm = masterMemoryPrompt(projectId, userMsg)
@@ -302,7 +316,7 @@ export function registerIpcHandlers(): void {
           const execMs = Date.now() - execStart
           addStage('تنفيذ + مراجعة', execMs)
           if (signal.aborted) return { content: '', cancelled: true }
-          if (result.modelUsed === 'none' && retry) return { content: result.content, failed: true, needsChoice: true }
+          if (result.modelUsed === 'none' && retry) return { content: result.content, failed: true, needsChoice: true, ...waitInfo(true, project?.path ?? buildProject()?.path) }
           lastRuns.set(o.tabId, { userMsg, analysis, tried: [...exclude, ...result.triedModels], masterMs, history, projectId })
           const isCustom = result.modelUsed.startsWith(CUSTOM_PREFIX)
           const isCli = isCliModel(result.modelUsed)
@@ -358,7 +372,7 @@ export function registerIpcHandlers(): void {
           const warn = result.modelUsed === 'none' ? '' : claimsWarning(missingFileClaims(result.content, project?.path))
           const tl = result.toolsUsed ?? []
           const skillHint = result.modelUsed !== 'none' && !project?.confidential && o.tabId !== TG_TAB && !o.tabId.startsWith('sched-') && tl.length >= 4 && !(result.failures ?? []).length && !badReplyReason(result.content) ? { tools: tl } : undefined
-          return { content: result.content + warn, meta: result.modelUsed === 'none' ? undefined : meta, needsChoice: result.modelUsed === 'none', policyRefused: !!result.policyRefused, skillHint, ...(process.env.AIR_BENCH === '1' ? { bench: getLastCouncilTrace() } : {}) }
+          return { content: result.content + warn, meta: result.modelUsed === 'none' ? undefined : meta, needsChoice: result.modelUsed === 'none', policyRefused: !!result.policyRefused, ...waitInfo(result.modelUsed === 'none', project?.path ?? buildProject()?.path), skillHint, ...(process.env.AIR_BENCH === '1' ? { bench: getLastCouncilTrace() } : {}) }
         } catch (e) {
           if (signal.aborted) return { content: '', cancelled: true }
           return { content: 'Error: ' + (e instanceof Error ? e.message : String(e)), failed: retry }
@@ -414,6 +428,7 @@ export function registerIpcHandlers(): void {
   registerRemoteHandlers()
   startScheduler()
   startFreeWatch()
+  startNvidiaWatch()
   void refreshFreeRanking()
   ensureCatalogFresh()
 

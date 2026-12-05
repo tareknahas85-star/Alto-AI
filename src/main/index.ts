@@ -14,6 +14,13 @@ import { shutdownRemote } from '../remote/host'
 import { stopOwnedOllama } from '../core/ollama'
 import { setupUserData } from './data-migrate'
 
+// A closed stdout/stderr pipe (app started from a shell that later exited) makes console.log throw EPIPE and kills the main process mid-run.
+for (const st of [process.stdout, process.stderr]) st?.on?.('error', () => {})
+process.on('uncaughtException', (e: NodeJS.ErrnoException) => {
+  if (e?.code === 'EPIPE') return
+  throw e
+})
+
 setupUserData()
 
 let mainWin: BrowserWindow | null = null

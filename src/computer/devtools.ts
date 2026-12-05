@@ -250,8 +250,12 @@ async function searchFiles(root: string, pattern: string, glob: string, max: num
   const gl = glob ? new RegExp('^' + glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i') : null
   const hits: string[] = []
   let files = 0
+  // سقف وقت وعدد ملفات: بحث بمجلد ضخم (مثلاً الدرايف كامل/Google Drive) كان يعلّق الأداة دقايق.
+  const deadline = Date.now() + 15_000
+  let capped = false
   const walk = async (dir: string, depth: number): Promise<void> => {
-    if (hits.length >= max || depth > 12) return
+    if (hits.length >= max || depth > 12 || capped) return
+    if (Date.now() > deadline || files >= 6000) { capped = true; return }
     let ents: fs.Dirent[]
     try {
       ents = await fsp.readdir(dir, { withFileTypes: true })
@@ -290,7 +294,8 @@ async function searchFiles(root: string, pattern: string, glob: string, max: num
     const txt = await fsp.readFile(root, 'utf8').catch(() => '')
     txt.split(/\r?\n/).forEach((l, i) => { if (hits.length < max && re.test(l)) hits.push(`${path.basename(root)}:${i + 1}: ${l.trim().slice(0, 200)}`) })
   } else await walk(root, 0)
-  return hits.length ? `${hits.length}${hits.length >= max ? '+' : ''} تطابق (فحصت ${files} ملف):\n` + hits.join('\n') : `ما في تطابق (فحصت ${files} ملف).`
+  const note = capped ? `\n⚠ البحث توقف بالسقف (15 ثانية/6000 ملف) قبل ما يخلّص المجلد. ضيّق 'path' لمجلد المشروع أو حط glob.` : ''
+  return (hits.length ? `${hits.length}${hits.length >= max ? '+' : ''} تطابق (فحصت ${files} ملف):\n` + hits.join('\n') : `ما في تطابق (فحصت ${files} ملف).`) + note
 }
 
 function lineDiff(a: string[], b: string[]): string {

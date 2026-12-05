@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { listCatalog } from '../core/catalog'
 import { apinexFreeIds, apinexRefreshNow, hasApinexKey } from '../core/apinex'
+import { nvidiaFreeIds, nvidiaRefreshNow, hasNvidiaKey } from '../core/nvidia'
 import { listAllCustomModelViews, addCustomModel, importRemoteModels, fetchRemoteModels } from '../core/custom-models'
 import { estimateStrength, canonicalName } from '../core/model-rank'
 import { hfFreeModels, hfFreeCached } from './hf'
@@ -33,6 +34,13 @@ export function buildPlatforms(): Platform[] {
     hasKey: hasApinexKey(),
     note: 'المجاني فقط وبدون اشتراك، وبيدعم الأدوات (حسب كتالوجو الحي).',
     models: apinexFreeIds().map((id) => ({ id, label: id.replace(/^apinex:/, ''), platform: 'apinex', score: estimateStrength(id), free: true, tools: true, enabled: true }))
+  })
+  out.push({
+    id: 'nvidia',
+    name: 'NVIDIA',
+    hasKey: hasNvidiaKey(),
+    note: 'مجاني بمفتاحك (حد سرعة ~40 طلب بالدقيقة + رصيد محدود).',
+    models: nvidiaFreeIds().map((id) => ({ id, label: id.replace(/^nvidia:/, ''), platform: 'nvidia', score: estimateStrength(id), free: true, tools: true, enabled: true }))
   })
   const hf = hfFreeCached()
   out.push({
@@ -91,6 +99,12 @@ export function registerPlatformHandlers(): void {
         if (!hasApinexKey()) return { ok: false, message: 'ما في مفتاح APInex' }
         const ids = await apinexRefreshNow()
         return { ok: true, message: `✅ ${ids.length} موديل مجاني`, count: ids.length }
+      }
+      if (id === 'nvidia') {
+        if (!hasNvidiaKey()) return { ok: false, message: 'ما في مفتاح NVIDIA' }
+        const r = await nvidiaRefreshNow()
+        if (!r.ok) return { ok: false, message: '❌ ' + (/401|403/.test(r.error ?? '') ? 'المفتاح مرفوض (' + r.error + ')' : (r.error ?? 'فشل الاتصال بـ NVIDIA')) }
+        return { ok: true, message: `✅ المفتاح شغّال: ${r.ids.length} موديل انسحب`, count: r.ids.length, models: r.ids.map((x) => x.replace(/^nvidia:/, '')) }
       }
       if (id === 'huggingface') {
         const r = await hfFreeModels(true)

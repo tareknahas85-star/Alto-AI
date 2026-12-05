@@ -9,7 +9,9 @@ import { listCatalog } from './catalog'
 import { getRoles } from './roles'
 import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel, listCustomModelViews } from './custom-models'
 import { WEAK_MODEL } from './reply-quality'
-import { costClassOf } from './cost-policy'
+import { costClassOf, getCostPolicy } from './cost-policy'
+import { readdirSync, statSync } from 'fs'
+import { join } from 'path'
 
 // العيلة: نفس العيلة = ما نعتبر المراجعة مستقلة. الموديل المخصص يتصنّف حسب اسم موديله (claude / gemini / gpt).
 const family = (e: string): string => {
@@ -80,6 +82,43 @@ export function masterReviewer(): string | undefined {
   return m ? CUSTOM_PREFIX + m.id : undefined
 }
 
+/** 5.21.44: real file listing of the project folder (names + sizes, 3 levels), so an API reviewer without file access never concludes "no files exist". */
+export function fileEvidence(cwd?: string): string {
+  if (!cwd) return ''
+  const out: string[] = []
+  const skip = /^(node_modules|\.git|dist|out|release|build|\.venv|__pycache__)$/i
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (out.length >= 150) return
+    let names: string[] = []
+    try {
+      names = readdirSync(dir).sort()
+    } catch {
+      return
+    }
+    for (const n of names) {
+      if (out.length >= 150) return
+      const full = join(dir, n)
+      try {
+        const st = statSync(full)
+        if (st.isDirectory()) {
+          if (skip.test(n)) continue
+          out.push(rel + n + '/')
+          if (depth < 3) walk(full, rel + n + '/', depth + 1)
+        } else out.push(rel + n + ' (' + st.size + ' B)')
+      } catch {
+        /* unreadable entry: skip */
+      }
+    }
+  }
+  walk(cwd, '', 1)
+  return out.length
+    ? '\n\nFILE LISTING OF THE PROJECT FOLDER (read by the app from disk, ground truth, ' +
+        out.length +
+        ' entries, node_modules/.git/dist skipped; a file listed here EXISTS):\n' +
+        out.join('\n')
+    : ''
+}
+
 /** سجل الأدوات الفعلي (أوامر + نواتجها) كدليل للمراجع. */
 export function traceOf(calls?: { key: string; out: string }[]): string {
   if (!calls?.length) return ''
@@ -134,8 +173,8 @@ export async function independentReview(author: string, task: string, authorSumm
   const sameFamStrong = apiReviewers.filter((e) => e !== author && family(e) === family(author) && !isWeakRev(e) && !preferred.includes(e))
   const ordered = [...preferred, ...others.filter((e) => !isWeakRev(e) && !preferred.includes(e)), ...sameFamStrong, ...others.filter((e) => isWeakRev(e) && !preferred.includes(e))]
   // 5.21.41: the reviewer never spends a paid API key on its own: free, personal-account and subscription engines only (a reviewer picked by hand in Settings, or the author itself, stays allowed).
-  const candidates = [...new Set([...ordered, author])].filter((e) => e === author || preferred.includes(e) || costClassOf(e, (m) => (ENGINE_ORDER as readonly string[]).includes(m)) !== 'key')
-  const body = 'TASK GIVEN TO THE AUTHOR:\n' + task.slice(0, 3000) + '\n\nAUTHOR\'S OWN FINAL SUMMARY (unverified claims):\n' + authorSummary.slice(0, 4000) + (c.trace ? '\n\nTOOL TRACE (real commands and outputs, oldest first):\n' + c.trace : '\n\nTOOL TRACE: none recorded.') + (c.cwd ? '\n\nPROJECT FOLDER (your working directory; write REVIEW-AUTO.md ONLY inside this exact folder, never in any other folder): ' + c.cwd : '')
+  const candidates = [...new Set([...ordered, author])].filter((e) => e === author || (preferred.includes(e) && getCostPolicy(c.cwd) !== 'free-only') || costClassOf(e, (m) => (ENGINE_ORDER as readonly string[]).includes(m)) !== 'key')
+  const body = 'TASK GIVEN TO THE AUTHOR:\n' + task.slice(0, 3000) + '\n\nAUTHOR\'S OWN FINAL SUMMARY (unverified claims):\n' + authorSummary.slice(0, 4000) + (c.trace ? '\n\nTOOL TRACE (real commands and outputs, oldest first):\n' + c.trace : '\n\nTOOL TRACE: none recorded.') + (c.cwd ? fileEvidence(c.cwd) : '') + (c.cwd ? '\n\nPROJECT FOLDER (your working directory; write REVIEW-AUTO.md ONLY inside this exact folder, never in any other folder): ' + c.cwd : '')
   const skipped: string[] = []
   const nameOf = (e: string): string => (e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e : e)
   for (const eng of candidates) {

@@ -2,6 +2,7 @@
 // A paid key is never used on its own: Alto asks the user first (or stops, when the policy is "free only").
 import { readJson, writeJson } from './json-store'
 import { isApinexModel } from './apinex'
+import { isNvidiaModel } from './nvidia'
 import { CUSTOM_PREFIX, getCustomModel } from './custom-models'
 
 export type CostClass = 'free' | 'personal' | 'key'
@@ -15,7 +16,7 @@ export const COST_LABEL: Record<CostClass, string> = { free: 'مجاني', perso
 
 // engine = CLI / agent engines that run on the user's own subscription login (no API key spend).
 export function costClassOf(model: string, engine?: (m: string) => boolean): CostClass {
-  if (isApinexModel(model) || /:free$/i.test(model) || /^free\//i.test(model)) return 'free'
+  if (isApinexModel(model) || isNvidiaModel(model) || /:free$/i.test(model) || /^free\//i.test(model)) return 'free'
   if (model.startsWith(CUSTOM_PREFIX)) {
     const m = getCustomModel(model.slice(CUSTOM_PREFIX.length))
     if (!m) return 'key'
@@ -63,7 +64,7 @@ export function makeCostGate(o: {
   return async (model) => {
     if (o.exempt.has(model) || costClassOf(model, o.engine) !== 'key') return { ok: true }
     if (allowed) return { ok: true }
-    if (o.policy === 'free-only') return { ok: false, reason: 'مفتاح مدفوع: محجوب (سياسة «مجاني فقط» لهالمشروع)' }
+    // 5.21.55: «مجاني فقط» ما عاد بيحجب بصمت: لما المجاني كلو ينجرّب وما يكفي، البرنامج بيسألك (نعم/لا) قبل أي موديل مدفوع.
     if (denied) return { ok: false, reason: 'مفتاح مدفوع: رفضت تكمل بالمفاتيح' }
     if (await o.ask(model)) {
       allowed = true

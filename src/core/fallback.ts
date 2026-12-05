@@ -6,9 +6,16 @@ import { hostOf } from './hosts'
 import { getApiKey } from '../store/secure-store'
 import OpenAI from 'openai'
 import { apinexClient, apinexModelId, isApinexModel } from './apinex'
+import { nvidiaClient, nvidiaModelId, isNvidiaModel } from './nvidia'
 import fs from 'fs'
-import { dataFile, readJson } from './json-store'
+import { dataFile, readJson, writeJson } from './json-store'
 import { bumpFreeCount, modelBlockReason, noteModelFailure, noteRateLimit, noteModelOk, rateLimitWaitSec } from './model-health'
+import { netNote } from './net-health'
+import { foldSystemPrompt, needsNoSystem, noSystemRole } from './system-fold'
+import { lockToHandPick } from './hand-pick'
+import { slimOldContext } from './context-slim'
+import { StuckTracker, stuckMessage } from './stuck-guard'
+import { installClaimWithoutProof } from './claim-proof'
 import { strongPaidModels } from './router'
 import { refuseDowngrade, STRONG_WAIT_MAX_SEC, strongRequiredFor } from './strong-policy'
 import { notePinOutcome } from './free-pin'
@@ -163,8 +170,9 @@ export async function executeWithFallback(
   const isEng = (m: string): boolean => isCliModel(m) || isAgentEngine(m)
   // 5.21.17: منفّذ مختار بإيدك + المايسترو مطفي: بيشتغل هو وحدو. إذا فشل بنوقف ونقلك السبب، بدون تحويل صامت لموديل تاني.
   {
-    const exPick = getRoles().executor
-    if (exPick !== 'auto' && currentMode()?.kind === 'auto' && !runMasterOn() && list.includes(exPick)) list = [exPick]
+    const md0 = currentMode()
+    const locked = lockToHandPick(list, { executor: getRoles().executor, modeKind: md0?.kind, modeId: md0?.kind === 'model' ? md0.id : undefined, maestroOn: runMasterOn() })
+    if (locked) list = locked
   }
   const autoPc = !!toolset?.defs.some((d) => (d as { function?: { name?: string } }).function?.name?.startsWith('pc_'))
   if (autoPc) {
@@ -183,6 +191,8 @@ export async function executeWithFallback(
       return { content: '❌ ما في موديل مناسب لتنفيذ مهمة بناء بأدوات الجهاز (الباقي بس موديلات مجانية أو خفيفة متل Flash وapinex، وهدول ما بينفّذوا بثقة). اختار من قائمة المنفّذ موديل Claude/GPT أو Gemini Pro وأعد الطلب.', modelUsed: 'none', success: false, triedModels: [] as string[] } as unknown as FallbackResult
     }
     list = strongOnly
+    // 5.21.55: models known to reject native tool calling go last in build mode: they run through the slow text protocol and resend everything every round.
+    { const withTools = list.filter((m) => !noToolsNow(m)); if (withTools.length) list = [...withTools, ...list.filter((m) => noToolsNow(m))] }
     try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' PC-ORDER :: ' + list.join(' << ') + '\n') } catch { /* السجل اختياري */ }
   }
   // 5.21.41: cost guard. Free first (apinex, OpenRouter, local), then the personal Google account, then paid keys, which need the user's yes (or are blocked in "free only" projects).
@@ -196,7 +206,7 @@ export async function executeWithFallback(
     ask: async (m) => {
       const { askPaidKey } = await import('../computer/control')
       const real = m.startsWith(CUSTOM_PREFIX) ? (getCustomModel(m.slice(CUSTOM_PREFIX.length))?.model ?? m) : m
-      return askPaidKey('الخيارات المجانية والحساب الشخصي ما كمّلوا المهمة. بدك أكمل بمفتاح مدفوع؟', 'الموديل الجاي: ' + real + ' (مفتاح API). ممكن يسحب من رصيدك. إذا رفضت بيوقف هون والحالة محفوظة بملفات المشروع.')
+      return askPaidKey('الخيارات المجانية والحساب الشخصي ما كمّلوا المهمة. بدك أكمل بمفتاح مدفوع؟', 'الموديل الجاي: ' + real + ' (مفتاح API). ممكن يسحب من رصيدك. إذا رفضت بيوقف هون والحالة محفوظة بملفات المشروع، وبتقدر بعدها تختار أنت أي موديل مجاني/مدفوع من قائمة «الموديل» أو تستنى المجاني يرجع (3:00 صباحاً بتوقيت دمشق) وتكمّل.')
     }
   })
   const r = await executeWithFallbackInner(list, userInput, analysis, systemPrompt, toolset, history, { ...opts, costGate })
@@ -330,6 +340,7 @@ async function executeWithFallbackInner(
       // APInex: OpenAI-compatible gateway with its own key. The id sent is the bare "free/..." name.
       return { client: apinexClient(), modelId: apinexModelId(model) }
     }
+    if (isNvidiaModel(model)) return { client: nvidiaClient(), modelId: nvidiaModelId(model) }
     if (model.startsWith('hf:')) {
       // 5.18.0: Hugging Face Inference Providers (OpenAI-compatible) — بس لما المستخدم يختار الموديل بإيده.
       return { client: new OpenAI({ baseURL: hostOf('huggingface'), apiKey: getApiKey('HUGGINGFACE_API_KEY') || 'missing', timeout: 90000, maxRetries: 0 }), modelId: model.slice(3) }
@@ -362,12 +373,14 @@ async function executeWithFallbackInner(
   // 5.21.34: build mode picks its project from the request on every path (API models too), and a stale choice never leaks into other modes.
   setRunProject(currentMode()?.kind === 'auto' ? userInput : '')
 
-  const queue = [...models]
+  // 5.21.44: a removed custom model never enters the chain (it used to fail the first attempt with 'custom model removed').
+  const isStaleCustom = (m: string): boolean => m.startsWith(CUSTOM_PREFIX) && !getCustomModel(m.slice(CUSTOM_PREFIX.length))
+  const queue = models.filter((m) => !isStaleCustom(m))
   // Strong-first policy: a complex or action request never drops to a weaker model while a strong one is busy.
   const strongRequired = strongRequiredFor(!!_analysis.allowWeaker, _analysis.complexity, !!opts.requireTools)
   const strongSet = new Set(strongPaidModels())
   const isStrongOrTrusted = (m: string): boolean => strongSet.has(m) || isCliModel(m) || m.startsWith(CUSTOM_PREFIX)
-  const strongInList = models.filter(isStrongOrTrusted)
+  const strongInList = queue.filter(isStrongOrTrusted)
   let policyWaited = false
   let strongBlocked = false
   let handoff = ''
@@ -385,6 +398,8 @@ async function executeWithFallbackInner(
   const MAX_INCOMPLETE = 4
   const MAX_CHAIN_MS = 25 * 60 * 1000
   const chainStart = Date.now()
+  // 5.21.54: log what the chain starts with, so an empty/failed run is never "no details" again.
+  try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' CHAIN :: in=' + models.length + ' [' + models.slice(0, 4).join(' << ') + '] mode=' + (currentMode()?.kind ?? '-') + ' tools=' + (toolset?.defs.length ?? 0) + ' queue=' + queue.length + ' [' + queue.slice(0, 6).join(' << ') + ']' + (queue.length > 6 ? ' ...' : '') + '\n') } catch { /* السجل اختياري */ }
   while (queue.length) {
     const model = queue.shift() as string
     const incompleteN = failures.filter((f) => f.reason.startsWith('ما كمّل المهمة')).length
@@ -606,8 +621,13 @@ async function executeWithFallbackInner(
         if (viaOr) return (await openai.chat.completions.create({ ...params, model } as never, { signal })) as OpenAI.Chat.ChatCompletion
         if (route === 'openrouter' && (model.endsWith(':free') || model === 'openrouter/free')) bumpFreeCount()
         try {
-          return (await client.chat.completions.create({ ...params, ...extra } as never, { signal })) as OpenAI.Chat.ChatCompletion
+          return (await client.chat.completions.create({ ...(noSystemRole.has(model) ? foldSystemPrompt(params) : params), ...extra } as never, { signal })) as OpenAI.Chat.ChatCompletion
         } catch (e) {
+          // 5.21.47: the model refuses a system prompt (400 "Developer instruction is not enabled"): retry once with it folded into the user message.
+          if (needsNoSystem(e instanceof Error ? e.message : String(e)) && !noSystemRole.has(model)) {
+            noSystemRole.add(model)
+            return (await client.chat.completions.create({ ...foldSystemPrompt(params), ...extra } as never, { signal })) as OpenAI.Chat.ChatCompletion
+          }
           // Direct Gemini API may not know this model id (OpenRouter naming differs): retry the same model through OpenRouter.
           if (route === 'gemini' && [400, 404].includes((e as { status?: number })?.status ?? 0) && !isEffortErr(e)) {
             viaOr = true
@@ -640,6 +660,10 @@ async function executeWithFallbackInner(
       let waitBase = waitedTotal()
       const activeMs = (): number => Date.now() - attemptStart - (waitedTotal() - waitBase)
       let resumes = 0
+      const stuck = new StuckTracker()
+      // 5.21.56: after a passing build/test run, if the model keeps making calls without finishing, nudge it (max 2 times) to wrap up instead of burning rounds on re-verification.
+      let lastProofAt = -1
+      let wrapNudges = 0
       for (let round = 0; round < (pcMode ? 40 : 8); round++) {
         // 5.21.37: build mode used to stop dead when the batch ran out of rounds or time (user had to type "continue"). Now it resumes by itself up to 2 times from the current state.
         if (pcMode && useTools && calls_.length && resumes < 4 && (round >= 39 || activeMs() > 15 * 60 * 1000)) {
@@ -723,6 +747,7 @@ async function executeWithFallbackInner(
           messages.push({ role: 'user', content: '[NEW MESSAGE FROM THE USER, received while you were working. Take it into account now, adjust the plan if needed, and keep going with the current work]\n' + injected.join('\n---\n') })
           emitProgress('وصلت رسالة جديدة منك أثناء الشغل، عم آخدها بالاعتبار')
         }
+        if (pcMode) slimOldContext(messages as never)
         let completion
         const t0 = Date.now()
         try {
@@ -740,7 +765,7 @@ async function executeWithFallbackInner(
             console.warn(`[Fallback] ${model} rejected tools, retrying without`)
             useTools = false
             toolsRejected = true
-            noToolModels.set(model, Date.now())
+            markNoTools(model, (err as { message?: string })?.message ?? '')
             failures.push({ model, reason: 'ما بيدعم function calling — البرنامج بيشغّل الأدوات عنو' })
             round--
             continue
@@ -752,6 +777,10 @@ async function executeWithFallbackInner(
           usageSeen = true
           pt += completion.usage.prompt_tokens ?? 0
           ct += completion.usage.completion_tokens ?? 0
+          // 5.21.55: real token accounting in router.log (first round, then every 10th) so a runaway burn is visible, not guessed.
+          if (round % 10 === 0) {
+            try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: TOKENS round=' + round + ' prompt_now=' + (completion.usage.prompt_tokens ?? 0) + ' total_prompt=' + pt + ' total_completion=' + ct + ' tool_defs=' + (useTools && toolset ? toolset.defs.length : 0) + ' defs_chars=' + (useTools && toolset ? JSON.stringify(toolset.defs).length : 0) + ' msgs=' + messages.length + '\n') } catch { /* ignore */ }
+          }
         }
         const msg = completion.choices[0]?.message
         const calls = (msg?.tool_calls ?? []).filter((c) => c.type === 'function') as {
@@ -761,6 +790,7 @@ async function executeWithFallbackInner(
         }[]
         if (useTools && toolset && msg && calls.length) {
           messages.push({ role: 'assistant', content: msg.content ?? null, tool_calls: calls })
+          let stuckMsg = ''
           for (const c of calls) {
             let args: Record<string, unknown> = {}
             try {
@@ -771,9 +801,37 @@ async function executeWithFallbackInner(
             console.log(`[Tools] ${c.function.name}`)
             emitProgress('أداة: ' + c.function.name)
             toolsUsed.push(c.function.name)
-            const out = await toolset.call(c.function.name, args)
+            // watchdog: أي أداة بتعلّق أكتر من سقفها بنرجّع خطأ للموديل بدل ما نبقى واقفين (مثلاً بحث بمجلد ضخم).
+            const tSecs = Number((args as Record<string, unknown>)?.timeout_seconds) || 0
+            // pc_run/pc_job_* عندن مهلتهن ومنتظرين موافقة المستخدم أحياناً، فبنعطيهن سقف واسع؛ باقي الأدوات 3 دقايق.
+            const toolCap = /^(pc_run|pc_job_)/.test(c.function.name) ? 1_900_000 : tSecs > 0 ? Math.min(1_900_000, tSecs * 1000 + 60_000) : 180_000
+            let wdTimer: ReturnType<typeof setTimeout> | undefined
+            const out = await Promise.race([
+              toolset.call(c.function.name, args),
+              new Promise<string>((resolve) => {
+                wdTimer = setTimeout(() => resolve(`Error: الأداة ${c.function.name} علّقت أكتر من ${Math.round(toolCap / 1000)} ثانية وتوقفت. ضيّق المدخلات (مسار/نمط أصغر) أو جرّب أداة تانية.`), toolCap)
+              })
+            ]).finally(() => { if (wdTimer) clearTimeout(wdTimer) })
             calls_.push({ name: c.function.name, key: c.function.name + JSON.stringify(args), out })
+            if (pcMode) {
+              const sv = stuck.note(out)
+              if (sv.level !== 'ok' && sv.sig) {
+                stuckMsg = stuckMessage(sv.level, sv.sig, sv.count ?? 0)
+                emitProgress(sv.level === 'stop' ? 'نفس الفشل تكرر ' + sv.count + ' مرات — طلبت منو يوقف ويقول الحقيقة' : 'نفس الفشل تكرر ' + sv.count + ' مرات — طلبت منو يغيّر الطريقة')
+                try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: كاشف التكرار (' + sv.level + ', ' + sv.count + '): ' + sv.sig + '\n') } catch { /* السجل اختياري */ }
+              }
+            }
             messages.push({ role: 'tool', tool_call_id: c.id, content: out })
+          }
+          if (stuckMsg) messages.push({ role: 'user', content: stuckMsg })
+          if (pcMode) {
+            if (hasBuildProof(calls_.slice(-calls.length))) lastProofAt = calls_.length
+            else if (lastProofAt >= 0 && wrapNudges < 2 && calls_.length - lastProofAt >= 8) {
+              wrapNudges++
+              lastProofAt = calls_.length
+              try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: WRAPUP nudge ' + wrapNudges + ' (tools=' + calls_.length + ')\n') } catch { /* ignore */ }
+              messages.push({ role: 'user', content: '[APP: a build/test command already passed earlier in this task and you keep making extra calls. If every item of the original request is done, STOP calling tools now and write the final short summary (what was built, test result, how to run it). Only continue if an item of the request is still really missing or something truly failed.]' })
+            }
           }
           // Android screenshot taken by a tool this round: attach it so the model can see the screen.
           const shot = takePendingImage()
@@ -801,6 +859,8 @@ async function executeWithFallbackInner(
         }
         content = msg?.content || ''
         capHit = false
+        // 5.21.55: why did the model stop? (finish reason, round, tool count and the start of what it said) so an early stop is visible in router.log.
+        try { fs.appendFileSync(dataFile('router.log'), new Date().toISOString() + ' ' + model + ' :: ENDTURN round=' + round + ' finish=' + String(completion.choices[0]?.finish_reason ?? '?') + ' tools_so_far=' + calls_.length + ' text=' + JSON.stringify(content.slice(0, 220)) + '\n') } catch { /* ignore */ }
         break
       }
       // 5.21.12: وصل سقف الخطوات بدون جواب نهائي وما في موديل تاني بالقايمة: بدل ما نرمي النتايج بصمت، نطلب من نفس الموديل يلخّص اللي تم فعلاً حسب نتايج الأدوات.
@@ -892,6 +952,11 @@ async function executeWithFallbackInner(
           content = '⚠️ تنبيه من البرنامج (مو من الموديل): الرد بيقول إنو البناء/الاختبار نجح، بس ما شفت أي أمر build أو test أو tsc انشغّل بهالجولة ناتجو نظيف. ما تعتمد على "✅" قبل ما تتأكد بنفسك (شغّل البناء وشوف الناتج).\n\n' + content
           failures.push({ model, reason: 'ادّعى نجاح البناء/الاختبار بدون دليل' })
         }
+        // 5.21.52: ادّعى إنو المثبّت/التثبيت اشتغل (بالرد أو بملف STATE/README) بدون أمر تثبيت فعلي طلع بكود 0 بنفس الجولة.
+        if (pcMode && installClaimWithoutProof(content, calls_)) {
+          content = '⚠️ تنبيه من البرنامج (مو من الموديل): في ادّعاء إنو المثبّت/التثبيت اشتغل، بس ما شفت بهالجولة أي أمر تثبيت انشغّل وطلع بكود خروج 0 (أو طلع بكود انهيار). ما تعتمد عالادعاء قبل ما تجرّب المثبّت بنفسك وتشوف كود الخروج.\n\n' + content
+          failures.push({ model, reason: 'ادّعى إنو المثبّت اشتغل بدون دليل' })
+        }
         // Never hide a downgrade: say which model(s) failed and why before the answer of the one that finally replied.
         // التحويلات والفشل بتنعرض تحت الرد كتفاصيل قابلة للطي (من meta)، مش داخل نص الرد.
         return {
@@ -976,10 +1041,13 @@ async function executeWithFallbackInner(
     }
   }
   // 5.21.21: نعرض السبب الحقيقي لكل موديل بدل «افحص مفاتيح API» (مضلّلة للموديلات المحلية).
+  if (!failures.length) failures.push({ model: '(السلسلة)', reason: 'ما انجرّب ولا موديل: كل الموديلات انحجبت بصمت قبل المحاولة (حجب صحي/حد يومي/سياسة). الدخول=' + models.length + '، بالطابور=' + queue.length + '. شوف سطر CHAIN بـ router.log' })
   const why = failures.slice(-6).map((f) => '• ' + f.model + ': ' + f.reason.replace(/\s+/g, ' ').slice(0, 220)).join('\n')
   const local = failures.some((f) => /ECONNREFUSED|ECONNRESET|fetch failed|Connection error|connect/i.test(f.reason))
+  // Net-Watch: when the failures look like network errors, say whether the internet or a provider is down.
+  const net = await netNote(failures)
   return {
-    content: '❌ ما قدرت أجاوب. أسباب الفشل:\n' + (why || '• ما في تفاصيل مسجّلة') + (local ? '\n\nإذا الموديل محلي (Ollama): تأكد إنو Ollama شغّال (افتح http://127.0.0.1:11434) وإنو الموديل محمّل.' : ''),
+    content: '❌ ما قدرت أجاوب. أسباب الفشل:\n' + (why || '• ما في تفاصيل مسجّلة') + net + (local ? '\n\nإذا الموديل محلي (Ollama): تأكد إنو Ollama شغّال (افتح http://127.0.0.1:11434) وإنو الموديل محمّل.' : ''),
     modelUsed: 'none',
     success: false,
     triedModels,
@@ -1076,9 +1144,26 @@ function capabilityBlock(model: string, toolset: Toolset | null | undefined, rej
 // Request that asks for a real-world action / reply that claims one was completed.
 export const BUILD_REQ = /ولّد|ولد|بني|ابني|بناء|احفظ|حفظ|انقل|انسخ|شغّل|شغل|نفّذ|نفذ|ثبّت|\.apk|\b(build|compile|save|install|deploy|execute)\b/i
 // حظر الأدوات للموديل بيخلص بعد ساعة: خطأ 400 واحد ممكن يكون مؤقت، ما لازم يحظر الموديل للأبد.
-const noToolModels = new Map<string, number>()
+// 5.21.55: a model that really rejects tool calling is remembered on disk for 7 days (was 1 hour, in memory only), so a new run does not
+// waste a full request (and its tokens) re-discovering it. Only a 400/404/422 whose message talks about tools/functions is persisted.
+const NO_TOOL_FILE = 'tool-rejects.json'
+const NO_TOOL_PERSIST_MS = 7 * 24 * 60 * 60 * 1000
 const NO_TOOL_TTL_MS = 60 * 60 * 1000
+const noToolModels = new Map<string, number>()
+const noToolPersist = new Map<string, number>(Object.entries(readJson<Record<string, number>>(NO_TOOL_FILE, {})))
+const markNoTools = (m: string, msg: string): void => {
+  noToolModels.set(m, Date.now())
+  if (/tool|function/i.test(msg)) {
+    noToolPersist.set(m, Date.now())
+    try { writeJson(NO_TOOL_FILE, Object.fromEntries(noToolPersist)) } catch { /* ignore */ }
+  }
+}
 const noToolsNow = (m: string): boolean => {
+  const p = noToolPersist.get(m)
+  if (p !== undefined) {
+    if (Date.now() - p <= NO_TOOL_PERSIST_MS) return true
+    noToolPersist.delete(m)
+  }
   const t = noToolModels.get(m)
   if (t === undefined) return false
   if (Date.now() - t > NO_TOOL_TTL_MS) {
