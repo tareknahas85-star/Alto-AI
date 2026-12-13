@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { askConfirm } from './components/confirm'
 import type { RemoteEvent, RemoteInfo } from '../preload/index.d'
@@ -9,7 +10,7 @@ const ago = (t: number): string => {
   return s < 60 ? 'هلأ' : s < 3600 ? Math.round(s / 60) + ' دقيقة' : s < 86400 ? Math.round(s / 3600) + ' ساعة' : Math.round(s / 86400) + ' يوم'
 }
 
-export function RemotePanel() {
+export function RemotePanel(): ReactElement | null {
   const [st, setSt] = useState<RemoteInfo>(EMPTY)
   const [relay, setRelay] = useState('')
   const [qr, setQr] = useState<{ img: string; exp: number; text: string } | null>(null)
@@ -24,7 +25,12 @@ export function RemotePanel() {
     setRelay((r) => (r === '' ? s.relayUrl : r))
   }
   useEffect(() => {
-    void refresh()
+    let alive = true
+    void window.api.remote.get().then((s) => {
+      if (!alive) return
+      setSt(s)
+      setRelay((r) => (r === '' ? s.relayUrl : r))
+    })
     const off = window.api.remote.onEvent((e: RemoteEvent) => {
       if (e.type === 'sas') {
         setSas({ sas: e.sas, name: e.name })
@@ -45,6 +51,7 @@ export function RemotePanel() {
     })
     const t = setInterval(() => void refresh(), 10000)
     return () => {
+      alive = false
       off()
       clearInterval(t)
     }

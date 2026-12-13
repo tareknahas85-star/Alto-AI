@@ -2,12 +2,12 @@ import { reviewVerdict } from './build-guards'
 import { noteModelFailure } from './model-health'
 import { emitAgent } from './progress'
 import { runClaudeAgent, runCodexAgent, runGeminiAgent, codexModelOf, CODEX_CLI, CODEX_MODEL_PREFIX, GEMINI_CLI, ENGINE_ORDER, type AgentResult } from './cli-agent'
-import OpenAI from 'openai'
-import { hostOf } from './hosts'
-import { apinexClient, apinexModelId, hasApinexKey, isApinexModel } from './apinex'
+import { hasApinexKey, isApinexModel } from './apinex'
+import { isNvidiaModel, nvidiaModelId } from './nvidia'
 import { listCatalog } from './catalog'
 import { getRoles } from './roles'
-import { CUSTOM_PREFIX, clientForCustomModel, getCustomModel, listCustomModelViews } from './custom-models'
+import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews } from './custom-models'
+import { resolveModelClient } from './orchestrator'
 import { WEAK_MODEL } from './reply-quality'
 import { costClassOf, getCostPolicy } from './cost-policy'
 import { readdirSync, statSync } from 'fs'
@@ -29,42 +29,23 @@ export type Ctx = { signal?: AbortSignal; emit: (t: string) => void; effort?: st
 const API_REVIEW_NOTE =
   '\n\nIMPORTANT: you have NO access to files or the machine in this review. Judge from the task, the executor summary and the TOOL TRACE (the real commands and outputs). Say so in the CHECKS line, and never claim you ran or read anything yourself. A trace entry ending with "[cut by the app for length" was only shortened for you: that is NOT a reason to FAIL; judge from what you can see and say if something is unverifiable instead of rejecting.'
 
-async function runApiReview(eng: string, prompt: string, system: string, c: Ctx): Promise<AgentResult> {
-  const m = getCustomModel(eng.slice(CUSTOM_PREFIX.length))
-  if (!m) throw new Error('موديل المراجعة مو موجود')
-  const { client, modelId } = clientForCustomModel(m)
+async function runTextReview(eng: string, prompt: string, system: string, c: Ctx): Promise<AgentResult> {
+  if (isApinexModel(eng) && !hasApinexKey()) throw new Error('ما في مفتاح apinex للمراجع')
+  const { client, modelId } = resolveModelClient(eng)
   c.emit('مراجعة نصية (بدون وصول للملفات)')
-  const res = await client.chat.completions.create({ model: modelId, messages: [{ role: 'system', content: system + API_REVIEW_NOTE }, { role: 'user', content: prompt }] }, { signal: c.signal })
-  const text = res.choices[0]?.message?.content ?? ''
-  if (!text.trim()) throw new Error('المراجع رجّع رد فاضي')
-  return { text, tools: [] } as unknown as AgentResult
-}
-
-// مراجع من apinex: نفس المراجعة النصية بدون ملفات.
-async function runApinexReview(eng: string, prompt: string, system: string, c: Ctx): Promise<AgentResult> {
-  if (!hasApinexKey()) throw new Error('ما في مفتاح apinex للمراجع')
-  c.emit('مراجعة نصية (بدون وصول للملفات)')
-  const res = await apinexClient().chat.completions.create({ model: apinexModelId(eng), messages: [{ role: 'system', content: system + API_REVIEW_NOTE }, { role: 'user', content: prompt }] }, { signal: c.signal })
-  const text = res.choices[0]?.message?.content ?? ''
-  if (!text.trim()) throw new Error('المراجع رجّع رد فاضي')
-  return { text, tools: [] } as unknown as AgentResult
-}
-
-// مراجع من كتالوج OpenRouter (Claude/GPT...) مختار من قائمة المراجع: نفس المراجعة النصية بدون ملفات.
-async function runOpenRouterReview(eng: string, prompt: string, system: string, c: Ctx): Promise<AgentResult> {
-  if (!process.env.OPENROUTER_API_KEY) throw new Error('ما في مفتاح OpenRouter للمراجع')
-  const client = new OpenAI({ baseURL: hostOf('openrouter'), apiKey: process.env.OPENROUTER_API_KEY, dangerouslyAllowBrowser: true, timeout: 120000, maxRetries: 0 })
-  c.emit('مراجعة نصية (بدون وصول للملفات)')
-  const res = await client.chat.completions.create({ model: eng, messages: [{ role: 'system', content: system + API_REVIEW_NOTE }, { role: 'user', content: prompt }] }, { signal: c.signal })
+  const res = await client.chat.completions.create(
+    { model: modelId, messages: [{ role: 'system', content: system + API_REVIEW_NOTE }, { role: 'user', content: prompt }] },
+    { signal: c.signal }
+  )
   const text = res.choices[0]?.message?.content ?? ''
   if (!text.trim()) throw new Error('المراجع رجّع رد فاضي')
   return { text, tools: [] } as unknown as AgentResult
 }
 
 function runOn(eng: string, prompt: string, system: string, c: Ctx, role: string): Promise<AgentResult> {
-  if (eng.startsWith(CUSTOM_PREFIX)) return runApiReview(eng, prompt, system, c)
-  if (isApinexModel(eng)) return runApinexReview(eng, prompt, system, c)
-  if (eng.includes('/') && !eng.startsWith('cli:')) return runOpenRouterReview(eng, prompt, system, c)
+  if (eng.startsWith(CUSTOM_PREFIX) || isApinexModel(eng) || isNvidiaModel(eng) || eng.startsWith('hf:') || (eng.includes('/') && !eng.startsWith('cli:'))) {
+    return runTextReview(eng, prompt, system, c)
+  }
   const base = { signal: c.signal, system, cwd: c.cwd, onProgress: (t: string): void => emitAgent(eng, role, t) }
   return eng === CODEX_CLI || codexModelOf(eng) ? runCodexAgent(prompt, { ...base, model: codexModelOf(eng) }) : eng === GEMINI_CLI ? runGeminiAgent(prompt, base) : runClaudeAgent(prompt, { ...base, effort: c.effort })
 }
@@ -76,11 +57,8 @@ const REVIEW_SYS =
   'Rule for copy/clone/rebuild-from-reference requests (a site, app or design the user pointed to): PASS needs evidence that EVERY screen and feature of the reference exists and works, not just that a build succeeded. A UI shell with buttons that do nothing, a WebView wrapper when a native app was asked, hardcoded placeholder values, or an unverified feature list is FAIL. Lines starting with SCAN-HIGH / APP SCAN come from the app reading the real files: they are ground truth, never overrule them. The APK path the executor claims must appear in the APP SCAN list or the trace, otherwise FINDING [high]. ' +
   'Be efficient (at most ~8 commands if you can run any); do not modify any file. Output format, strictly: one line per real issue as "FINDING [high|medium|low]: <issue> | evidence: <command/output/file>", then "CHECKS: <what you actually ran/read>", then, only when FAIL, "REDO: <exact instruction for the executor>", then a final line "VERDICT: PASS" or "VERDICT: FAIL". Answer in simple Levantine Arabic, technical terms in English.'
 
-/** المايسترو (Hydrogen) كمراجع لما يكون مشغّل: بيرجّع معرّف الموديل المخصص إذا موجود. */
-export function masterReviewer(): string | undefined {
-  const m = listCustomModelViews().find((x) => x.enabled && x.hasKey && /gemini-4-hydrogen/i.test(x.model ?? ''))
-  return m ? CUSTOM_PREFIX + m.id : undefined
-}
+/** المراجع التلقائي التابع للأوركستريتور (يعتمد على الأوركستريتور المختار أو Google الافتراضي). */
+export { orchestratorReviewer } from './orchestrator'
 
 /** 5.21.44: real file listing of the project folder (names + sizes, 3 levels), so an API reviewer without file access never concludes "no files exist". */
 export function fileEvidence(cwd?: string): string {
@@ -176,7 +154,7 @@ export async function independentReview(author: string, task: string, authorSumm
   const candidates = [...new Set([...ordered, author])].filter((e) => e === author || (preferred.includes(e) && getCostPolicy(c.cwd) !== 'free-only') || costClassOf(e, (m) => (ENGINE_ORDER as readonly string[]).includes(m)) !== 'key')
   const body = 'TASK GIVEN TO THE AUTHOR:\n' + task.slice(0, 3000) + '\n\nAUTHOR\'S OWN FINAL SUMMARY (unverified claims):\n' + authorSummary.slice(0, 4000) + (c.trace ? '\n\nTOOL TRACE (real commands and outputs, oldest first):\n' + c.trace : '\n\nTOOL TRACE: none recorded.') + (c.cwd ? fileEvidence(c.cwd) : '') + (c.cwd ? '\n\nPROJECT FOLDER (your working directory; write REVIEW-AUTO.md ONLY inside this exact folder, never in any other folder): ' + c.cwd : '')
   const skipped: string[] = []
-  const nameOf = (e: string): string => (e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e : e)
+  const nameOf = (e: string): string => (e.startsWith(CUSTOM_PREFIX) ? getCustomModel(e.slice(CUSTOM_PREFIX.length))?.model ?? e : isNvidiaModel(e) ? nvidiaModelId(e) : e)
   for (const eng of candidates) {
     try {
       c.emit('مراجعة مستقلة بواسطة: ' + eng)

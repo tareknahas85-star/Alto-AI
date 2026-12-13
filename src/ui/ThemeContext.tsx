@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+/* eslint-disable react-refresh/only-export-components */
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode, type ReactElement } from 'react'
 
 export type Theme = 'light' | 'dark'
 
@@ -28,7 +29,7 @@ function getInitialTheme(): Theme {
   return 'dark'
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({ children }: { children: ReactNode }): ReactElement | null {
   const [theme, setTheme] = useState<Theme>(getInitialTheme)
   const [palette, setPalette] = useState<Palette>(getInitialPalette)
 
@@ -55,9 +56,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [theme])
 
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  const toggleTheme = (): void => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
 
-  const togglePalette = () => setPalette((p) => (p === 'syrian' ? 'default' : 'syrian'))
+  const togglePalette = (): void => setPalette((p) => (p === 'syrian' ? 'default' : 'syrian'))
 
   return <ThemeContext.Provider value={{ theme, toggleTheme, palette, togglePalette }}>{children}</ThemeContext.Provider>
 }

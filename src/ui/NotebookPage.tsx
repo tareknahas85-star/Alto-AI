@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { BookOpen, Download, FileText, Link2, Loader2, Play, Plus, Trash2, X } from 'lucide-react'
 import { Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 import { Markdown } from './Markdown'
@@ -27,7 +27,7 @@ type TreeNode = { text: string; kids: TreeNode[] }
 function mindTree(src: string): TreeNode | null {
   const lines = src.split('\n').slice(1).filter((l) => l.trim())
   if (!lines.length) return null
-  const clean = (t: string): string => t.trim().replace(/^[\w-]*[(\[{]+/, '').replace(/[)\]}]+$/, '').replace(/^["']|["']$/g, '').trim() || t.trim()
+  const clean = (t: string): string => t.trim().replace(/^[\w-]*[([{]+/, '').replace(/[)\]}]+$/, '').replace(/^["']|["']$/g, '').trim() || t.trim()
   const root: TreeNode = { text: '', kids: [] }
   const stack: { ind: number; node: TreeNode }[] = [{ ind: -1, node: root }]
   for (const l of lines) {
@@ -40,7 +40,7 @@ function mindTree(src: string): TreeNode | null {
   return root.kids.length === 1 ? root.kids[0] : root
 }
 
-function Tree({ n, depth = 0 }: { n: TreeNode; depth?: number }) {
+function Tree({ n, depth = 0 }: { n: TreeNode; depth?: number }): ReactElement | null {
   return (
     <li className="my-1">
       <span className={depth === 0 ? 'rounded-lg bg-primary px-3 py-1 text-white' : depth === 1 ? 'rounded-lg bg-surface2 px-2 py-0.5 font-medium' : 'text-sm text-muted'}>{n.text || '…'}</span>
@@ -49,7 +49,7 @@ function Tree({ n, depth = 0 }: { n: TreeNode; depth?: number }) {
   )
 }
 
-function Cards({ body }: { body: string }) {
+function Cards({ body }: { body: string }): ReactElement | null {
   const cards = useMemo(() => parseFlashcards(body), [body])
   const [i, setI] = useState(0)
   const [flip, setFlip] = useState(false)
@@ -69,7 +69,7 @@ function Cards({ body }: { body: string }) {
   )
 }
 
-function Quiz({ body }: { body: string }) {
+function Quiz({ body }: { body: string }): ReactElement | null {
   const qs = useMemo(() => parseQuiz(body), [body])
   const [pick, setPick] = useState<Record<number, number>>({})
   if (!qs.length) return <Markdown text={body} />
@@ -95,7 +95,7 @@ function Quiz({ body }: { body: string }) {
   )
 }
 
-function Table({ body }: { body: string }) {
+function Table({ body }: { body: string }): ReactElement | null {
   const csv = csvOf(body)
   if (!csv) return <Markdown text={body} />
   const rows = parseCsv(csv)
@@ -109,14 +109,14 @@ function Table({ body }: { body: string }) {
   )
 }
 
-function MindMap({ body }: { body: string }) {
+function MindMap({ body }: { body: string }): ReactElement | null {
   const m = extractMermaid(body)
   const tree = m ? mindTree(m) : null
   if (!tree) return <Markdown text={body} />
   return <ul className="text-sm"><Tree n={tree} /></ul>
 }
 
-function SlideThumb({ deck, index }: { deck: ReturnType<typeof parseDeck> & object; index: number }) {
+function SlideThumb({ deck, index }: { deck: ReturnType<typeof parseDeck> & object; index: number }): ReactElement | null {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const c = ref.current
@@ -126,7 +126,7 @@ function SlideThumb({ deck, index }: { deck: ReturnType<typeof parseDeck> & obje
   return <canvas ref={ref} width={1280} height={720} className="w-full rounded-md" />
 }
 
-function Slides({ nbId, noteId, body }: { nbId: string; noteId: string; body: string }) {
+function Slides({ nbId, noteId, body }: { nbId: string; noteId: string; body: string }): ReactElement | null {
   const d = parseDeck(body)
   const [prog, setProg] = useState('')
   const [vurl, setVurl] = useState('')
@@ -173,7 +173,7 @@ function Slides({ nbId, noteId, body }: { nbId: string; noteId: string; body: st
   )
 }
 
-function Info({ body }: { body: string }) {
+function Info({ body }: { body: string }): ReactElement | null {
   const i = parseInfographic(body)
   if (!i) return <Markdown text={body} />
   return (
@@ -193,7 +193,7 @@ function Info({ body }: { body: string }) {
   )
 }
 
-function AudioNote({ nbId, noteId, body }: { nbId: string; noteId: string; body: string }) {
+function AudioNote({ nbId, noteId, body }: { nbId: string; noteId: string; body: string }): ReactElement | null {
   const lines = parseDialogue(body)
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
@@ -220,7 +220,7 @@ function AudioNote({ nbId, noteId, body }: { nbId: string; noteId: string; body:
   )
 }
 
-function NoteCard({ nb, note, onChange }: { nb: NbView; note: Note; onChange: (v: NbView | null) => void }) {
+function NoteCard({ nb, note, onChange }: { nb: NbView; note: Note; onChange: (v: NbView | null) => void }): ReactElement | null {
   const [msg, setMsg] = useState('')
   return (
     <div className={cardCls}>
@@ -237,7 +237,7 @@ function NoteCard({ nb, note, onChange }: { nb: NbView; note: Note; onChange: (v
   )
 }
 
-function DrivePanel({ nbId, onAdded }: { nbId: string; onAdded: (v: NbView | null) => void }) {
+function DrivePanel({ nbId, onAdded }: { nbId: string; onAdded: (v: NbView | null) => void }): ReactElement | null {
   const [st, setSt] = useState<{ client: boolean; connected: boolean } | null>(null)
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -292,7 +292,7 @@ function DrivePanel({ nbId, onAdded }: { nbId: string; onAdded: (v: NbView | nul
   )
 }
 
-export function NotebookPage() {
+export function NotebookPage(): ReactElement | null {
   const [list, setList] = useState<{ id: string; title: string; sources: number; notes: number }[]>([])
   const [nb, setNb] = useState<NbView | null>(null)
   const [q, setQ] = useState('')

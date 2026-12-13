@@ -1,3 +1,5 @@
+/* eslint-disable react-refresh/only-export-components */
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 
 type Pending = { message: string; danger: boolean; resolve: (ok: boolean) => void }
@@ -11,7 +13,7 @@ export function askConfirm(message: string, opts?: { danger?: boolean }): Promis
   })
 }
 
-export function ConfirmHost() {
+export function ConfirmHost(): ReactElement | null {
   const [queue, setQueue] = useState<Pending[]>([])
   useEffect(() => {
     push = (p) => setQueue((q) => [...q, p])

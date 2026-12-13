@@ -1,7 +1,8 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import type { TelegramInfo } from '../preload/index.d'
 
-export function TelegramPanel() {
+export function TelegramPanel(): ReactElement | null {
   const [st, setSt] = useState<TelegramInfo>({ enabled: false, chatId: '', minSeconds: 20, inbound: false, hasToken: false })
   const [token, setToken] = useState('')
   const [chatId, setChatId] = useState('')
@@ -39,7 +40,7 @@ export function TelegramPanel() {
       <h3 className="text-base font-semibold">تنبيه عالموبايل (Telegram)</h3>
       <p className="mt-1 text-xs text-muted">
         لما تخلص مهمة وإنت بعيد عن البرنامج (النافذة مخفية أو مش بالتركيز) بتوصلك رسالة قصيرة عتيليغرام. للمشاريع السرية بتوصل رسالة عامة بدون أي تفاصيل. عملياً: افتح @BotFather، اعمل بوت
-        جديد، حطّ التوكن هون، وابعت للبوت أي كلمة، وبعدين دوس "جيب Chat ID".
+        جديد، حطّ التوكن هون، وابعت للبوت أي كلمة، وبعدين دوس «جيب Chat ID».
       </p>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <input
@@ -135,7 +136,7 @@ export function TelegramPanel() {
           تحكم عن بعد: نفّذ المهام اللي ببعتها من تيليغرام
         </label>
         <p className="mt-1 text-muted">
-          بتشتغل بس لرسائلك إنت (نفس الـ Chat ID، محادثة خاصة)، وبالمشروع الفعّال إذا مو سري. بتشتغل كمهمة بدون نوافذ تأكيد، فالأوامر الخطيرة (حذف، فرمتة، ...) بتنرفض. الأوامر: /status /stop /help. إذا مفعّل "وصول كامل"
+          بتشتغل بس لرسائلك إنت (نفس الـ Chat ID، محادثة خاصة)، وبالمشروع الفعّال إذا مو سري. بتشتغل كمهمة بدون نوافذ تأكيد، فالأوامر الخطيرة (حذف، فرمتة، ...) بتنرفض. الأوامر: /status /stop /help. إذا مفعّل «وصول كامل»
           للجهاز، المهام اللي بتجي من تيليغرام بتاخد نفس الصلاحية، فخلّيها مطفية إذا ما بدك.
         </p>
       </div>

@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { ExternalLink, FolderOpen, Loader2, Play, Sparkles } from 'lucide-react'
 import { Modal, inputCls, primaryBtn } from './components/ui'
@@ -11,7 +12,7 @@ const HINT: Record<MediaKind, string> = {
   audio: 'النص اللي بدك ياه يتحوّل لصوت، أو وصف الموسيقى لو اخترت Lyria…'
 }
 
-function Badge({ m }: { m: ModelStatus }) {
+function Badge({ m }: { m: ModelStatus }): ReactElement | null {
   return (
     <span
       aria-hidden
@@ -36,7 +37,7 @@ export function MediaPanel({
   /** Model that was just used: the panel preselects the next available one ('try another'). */
   excludeId?: string
   onResult?: (kind: MediaKind, prompt: string, r: { ok: boolean; path?: string; model?: string; modelId?: string; color?: string; note: string }) => void
-}) {
+}): ReactElement | null {
   const [models, setModels] = useState<ModelStatus[]>([])
   const [sel, setSel] = useState('auto')
   const [prompt, setPrompt] = useState(initialPrompt)

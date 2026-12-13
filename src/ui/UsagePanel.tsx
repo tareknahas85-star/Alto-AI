@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useState } from 'react'
 import { BarChart3 } from 'lucide-react'
 import { Chip, cardCls, ghostBtn } from './components/ui'
@@ -8,7 +9,7 @@ type Res = { replies: number; convs: number; tiers: Record<string, number>; top:
 const modelOf = (meta: string): string => (meta.match(/^Model: (.+?)(?: \[| · | \| |$)/)?.[1] ?? '').trim()
 const tierOf = (meta: string): string => (meta.includes('اشتراكك') ? 'اشتراكك' : meta.includes('مجاني') ? 'مجاني' : meta.includes('رخيص') ? 'رخيص' : 'قوي')
 
-export function UsagePanel() {
+export function UsagePanel(): ReactElement | null {
   const [res, setRes] = useState<Res | null>(null)
   const [busy, setBusy] = useState(false)
   const run = async (): Promise<void> => {

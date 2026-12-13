@@ -76,21 +76,25 @@ export function mergeFacts(facts: Fact[]): number {
   return added
 }
 
-/** A cheap cloud model for the extraction: the fastest scan-qualified API model, else the chosen master if it is an API model. Never local, never the CLI. */
+/** A cheap cloud model for the extraction: a free/Google custom model, user-selected orchestrator (if non-local API), or OpenRouter free fallback. Never local, never paid keys, never CLI. */
 async function extractorClient(): Promise<{ client: import('openai').default; modelId: string } | null> {
-  // Loaded lazily: these modules pull in the whole master stack, which the pure helpers above (and their tests) do not need.
-  const { loadScan } = await import('./master-scan')
-  const { masterClientFor } = await import('./master')
-  const { costClassOf } = await import('./cost-policy') // 5.21.41: the memory extractor never spends a paid API key on its own
-  const ids = Object.values(loadScan().entries)
-    .filter((e) => e.qualified && e.id.startsWith('custom:') && costClassOf(e.id) !== 'key')
-    .sort((a, b) => a.avgMs - b.avgMs)
-    .map((e) => e.id)
-  const chosen = getPrefs().masterModel
-  if (chosen) ids.push(chosen)
+  // Loaded lazily so pure helpers and tests do not import network/store stacks.
+  const { CUSTOM_PREFIX, listCustomModelViews } = await import('./custom-models')
+  const { isLocalBaseURL } = await import('./local-guard')
+  const { orchestratorTargetFor } = await import('./orchestrator')
+  const { ORCHESTRATOR_MODELS } = await import('./config')
+  const { costClassOf } = await import('./cost-policy')
+  const customIds = listCustomModelViews()
+    .filter((m) => m.enabled && !isLocalBaseURL(m.baseURL) && (m.auth === 'google' || costClassOf(CUSTOM_PREFIX + m.id) !== 'key'))
+    .map((m) => CUSTOM_PREFIX + m.id)
+  const chosen = getPrefs().orchestratorModel.trim()
+  const ids = [...new Set([...customIds, ...(chosen ? [chosen] : []), ...ORCHESTRATOR_MODELS])]
   for (const id of ids) {
-    const mc = masterClientFor(id)
-    if (mc && modelBlockReason(mc.modelId) === null) return mc
+    if (costClassOf(id) === 'key') continue
+    const target = orchestratorTargetFor(id)
+    if (target?.kind === 'api' && !target.isLocal && modelBlockReason(target.modelId) === null) {
+      return { client: target.client, modelId: target.modelId }
+    }
   }
   return null
 }

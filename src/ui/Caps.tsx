@@ -1,3 +1,5 @@
+/* eslint-disable react-refresh/only-export-components */
+import type { ReactElement } from 'react'
 import { Brain, Eye, Wrench } from 'lucide-react'
 
 export type Caps = { vision?: boolean; tools?: boolean; reasoning?: boolean; est?: boolean }
@@ -12,7 +14,7 @@ export function guessCaps(id: string): Caps {
   }
 }
 
-export function CapIcons({ caps }: { caps?: Caps }) {
+export function CapIcons({ caps }: { caps?: Caps }): ReactElement | null {
   if (!caps) return null
   const sfx = caps.est ? ' (تقدير من الاسم)' : ''
   const items: [boolean | undefined, typeof Eye, string][] = [

@@ -34,7 +34,7 @@ const PROVIDERS = [
   { id: 'custom', name: 'موديلات مخصصة' }
 ] as const
 // APInex: which free source goes first in the normal chat, and a manual refresh of its free list.
-function ApinexPanel() {
+function ApinexPanel(): ReactElement | null {
   const [first, setFirst] = useState<'openrouter' | 'apinex'>('openrouter')
   const [ids, setIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -54,8 +54,9 @@ function ApinexPanel() {
     }
   }
   useEffect(() => {
-    void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true
+    void window.api.apinex.refresh().then((r) => alive && setIds(r)).finally(() => alive && setBusy(false))
+    return () => { alive = false }
   }, [])
   return (
     <div className={`mt-3 ${cardCls}`}>
@@ -87,7 +88,7 @@ function ApinexPanel() {
 }
 
 // OpenRouter: زر سحب + قائمة المجاني بس، بدون تفعيل ولا تسكير (نفس بساطة APInex).
-function OpenRouterSimplePanel() {
+function OpenRouterSimplePanel(): ReactElement | null {
   const [models, setModels] = useState<{ id: string; name: string; pricePerM: number }[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -96,8 +97,11 @@ function OpenRouterSimplePanel() {
     setModels((c.models as typeof models).filter((m) => m.pricePerM === 0))
   }
   useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let alive = true
+    void window.api.catalog.list().then((c) => {
+      if (alive) setModels((c.models as typeof models).filter((m) => m.pricePerM === 0))
+    })
+    return () => { alive = false }
   }, [])
   const pull = async (): Promise<void> => {
     setBusy(true)
@@ -177,7 +181,7 @@ function PriceRow({ m, onSaved }: { m: CustomModelInfo; onSaved: () => void }): 
   )
 }
 
-export function ModelsPage() {
+export function ModelsPage(): ReactElement | null {
   const chk = useFullCheck('models')
   const [prov, pickProv] = useTab('air.models.prov', PROVIDERS.map((x) => x.id), 'openrouter')
   const [has, setHas] = useState<Record<string, boolean>>({})
@@ -190,6 +194,7 @@ export function ModelsPage() {
     void window.api.catalog.list().then((c) => setCapMap(Object.fromEntries(c.models.map((x) => [x.id, { vision: x.vision, tools: x.tools, reasoning: x.reasoning }]))))
   }, [])
   const [models, setModels] = useState<CustomModelInfo[]>([])
+  const [directModels, setDirectModels] = useState<CustomModelInfo[]>([])
   const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(empty)
   const [kindAuto, setKindAuto] = useState(true)
@@ -229,7 +234,10 @@ export function ModelsPage() {
     if (!r.ok || !r.models) return setResults((p) => ({ ...p, [m.id]: { ok: false, message: r.error ?? 'فشل الجلب' } }))
     setRemote({ src: m, all, list: r.models, sel: new Set(r.models.filter((x) => x.recommended && x.free && !x.added).map((x) => x.id)) })
   }
-  const load = useCallback(() => window.api.models.list().then(setModels), [])
+  const load = useCallback(() => {
+    void window.api.models.list().then(setModels)
+    void window.api.models.direct().then(setDirectModels).catch(() => undefined)
+  }, [])
   useEffect(() => {
     load()
   }, [load])
@@ -449,12 +457,38 @@ export function ModelsPage() {
             <>
               {head('OpenAI')}
               <KeyField name="OPENAI_API_KEY" onChange={setKeyHas('OPENAI_API_KEY')} verify={() => window.api.providers.check('openai')} />
+              {directModels.filter((m) => m.id.startsWith('openai:')).length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <h3 className="text-sm font-semibold text-muted">الموديلات المتزامنة تلقائياً</h3>
+                  <ul dir="ltr" className={cardCls + ' space-y-1 text-start font-mono text-xs'}>
+                    {directModels.filter((m) => m.id.startsWith('openai:')).map((m) => (
+                      <li key={m.id} className="flex items-center justify-between gap-2">
+                        <span>{m.model}</span>
+                        <Chip cls={TIER_LABEL[m.tier].cls}>{TIER_LABEL[m.tier].label}</Chip>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
           {prov === 'anthropic' && (
             <>
               {head('Anthropic')}
               <KeyField name="ANTHROPIC_API_KEY" onChange={setKeyHas('ANTHROPIC_API_KEY')} verify={() => window.api.providers.check('anthropic')} />
+              {directModels.filter((m) => m.id.startsWith('anthropic:')).length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <h3 className="text-sm font-semibold text-muted">الموديلات المتزامنة تلقائياً</h3>
+                  <ul dir="ltr" className={cardCls + ' space-y-1 text-start font-mono text-xs'}>
+                    {directModels.filter((m) => m.id.startsWith('anthropic:')).map((m) => (
+                      <li key={m.id} className="flex items-center justify-between gap-2">
+                        <span>{m.model}</span>
+                        <Chip cls={TIER_LABEL[m.tier].cls}>{TIER_LABEL[m.tier].label}</Chip>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
           {prov === 'claude' && (
@@ -474,7 +508,7 @@ export function ModelsPage() {
       {local !== null && (
         <div className="mb-6 space-y-2">
           {local.length === 0 ? (
-            <Empty text="ما لقيت سيرفر محلي شغّال. ثبّت Ollama (أو LM Studio) وشغّله، وحمّل موديل صغير مثل qwen3:1.7b، وبعدين دوس فحص." />
+            <Empty text="ما لقيت سيرفر محلي شغّال. ثبّت Ollama (أو LM Studio) وشغّله، وحمّل موديل مثل qwen3:8b، وبعدين دوس فحص." />
           ) : (
             local.map((rt) => (
               <div key={rt.runtime} className={cardCls}>
@@ -548,7 +582,7 @@ export function ModelsPage() {
                 <input className={inputCls} placeholder="الحد اليومي (مثلاً: 50 صورة باليوم)" value={form.limit} onChange={(e) => setForm({ ...form, limit: e.target.value })} />
                 <p className="text-xs text-muted">
                   {form.kind === 'image' ? 'بيشتغل مع السيرفرات اللي بتدعم /images/generations (OpenAI وأمثالو)، أو مع OpenRouter إذا الموديل بيطلّع صور.' : form.kind === 'video' ? 'بيشتغل مع السيرفرات اللي بتدعم واجهة /videos (إنشاء مهمة ثم متابعتها، متل OpenAI Sora). الفيديو بينحفظ كملف وبيفتح بمشغّل النظام.' : 'بيشتغل مع السيرفرات اللي بتدعم /audio/speech (OpenAI وأمثالو).'}
-                  {' '}بعد الحفظ بيطلع لحالو تحت زر "{form.kind === 'image' ? 'توليد صورة' : form.kind === 'video' ? 'توليد فيديو' : 'توليد صوت'}" بالشات.
+                  {' '}بعد الحفظ بيطلع لحالو تحت زر «{form.kind === 'image' ? 'توليد صورة' : form.kind === 'video' ? 'توليد فيديو' : 'توليد صوت'}» بالشات.
                 </p>
               </>
             )}
@@ -564,7 +598,7 @@ export function ModelsPage() {
       {gem && (
         <Modal title="موديلات Gemini" onClose={() => setGem(null)}>
           <div className="space-y-3">
-            <p className="text-xs text-muted">{gem.list.length} موديل. بتنضاف بنفس مفتاح Gemini المحفوظ؛ الـ pro بطبقة "قوي" والباقي بـ "رخيص".</p>
+            <p className="text-xs text-muted">{gem.list.length} موديل. بتنضاف بنفس مفتاح Gemini المحفوظ؛ الـ pro بطبقة «قوي» والباقي بـ «رخيص».</p>
             <div className="max-h-80 space-y-1 overflow-y-auto">
               {gem.list.map((x) => (
                 <label key={x.id} className="flex items-center gap-2 text-xs">
@@ -587,7 +621,7 @@ export function ModelsPage() {
             <p className="text-xs text-muted">{remote.list.length} موديل مجاني. الـcoding-* مو محددة افتراضي (غالباً محصورة بأدوات البرمجة). بتنضاف بآخر السلسلة وبنفس المفتاح المحفوظ.</p>
             <label className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={remote.all} onChange={(e) => fetchRemote(remote.src, e.target.checked)} />
-              عرض كل الموديلات (بما فيها المدفوعة). غير المجانية بتنضاف بطبقة "رخيص" فما بتنستخدم إلا إذا سمحت بالمدفوع.
+              عرض كل الموديلات (بما فيها المدفوعة). غير المجانية بتنضاف بطبقة «رخيص» فما بتنستخدم إلا إذا سمحت بالمدفوع.
             </label>
             <div className="max-h-80 space-y-1 overflow-y-auto">
               {remote.list.map((x) => (
@@ -694,7 +728,7 @@ function GoogleAccountPanel({ onChanged }: { onChanged: () => void }): ReactElem
       {list && (
         <Modal title="موديلات Gemini (حساب غوغل)" onClose={() => setList(null)}>
           <div className="space-y-3">
-            <p className="text-xs text-muted">{list.list.length} موديل. بتنضاف بدخول حسابك؛ الـ pro بطبقة "قوي" والباقي بـ "رخيص".</p>
+            <p className="text-xs text-muted">{list.list.length} موديل. بتنضاف بدخول حسابك؛ الـ pro بطبقة «قوي» والباقي بـ «رخيص».</p>
             <div className="max-h-80 space-y-1 overflow-y-auto">
               {list.list.map((x) => (
                 <label key={x.id} className="flex items-center gap-2 text-xs">
@@ -837,7 +871,7 @@ function OllamaPanel({ onChanged }: { onChanged: () => void }): ReactElement | n
             dir="ltr"
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
-            placeholder="مثال: qwen3:1.7b"
+            placeholder="مثال: qwen3:8b"
             className="min-w-[12rem] flex-1 rounded-md border border-border bg-transparent px-2 py-1 font-mono text-xs"
           />
           <button

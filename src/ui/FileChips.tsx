@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+/* eslint-disable react-refresh/only-export-components */
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { Eye, ExternalLink, FileText, FolderOpen, X } from 'lucide-react'
 import type { FilePreviewInfo } from '../preload/index.d'
 
@@ -15,7 +16,7 @@ export function extractPaths(text: string): string[] {
 
 const base = (p: string): string => p.split('\\').pop() ?? p
 
-export function FileChips({ text }: { text: string }) {
+export function FileChips({ text }: { text: string }): ReactElement | null {
   const cands = useMemo(() => extractPaths(text), [text])
   const [paths, setPaths] = useState<string[]>([])
   const [view, setView] = useState<{ path: string; data: FilePreviewInfo | null } | null>(null)
@@ -23,10 +24,7 @@ export function FileChips({ text }: { text: string }) {
 
   useEffect(() => {
     let live = true
-    if (!cands.length) {
-      setPaths([])
-      return
-    }
+    if (!cands.length) return
     window.api.files
       .exists(cands)
       .then((ex) => live && setPaths(cands.filter((_, i) => ex[i])))
@@ -36,7 +34,8 @@ export function FileChips({ text }: { text: string }) {
     }
   }, [cands])
 
-  if (!paths.length) return null
+  const shownPaths = cands.length ? paths : []
+  if (!shownPaths.length) return null
 
   const openPreview = async (p: string): Promise<void> => {
     setView({ path: p, data: null })
@@ -54,7 +53,7 @@ export function FileChips({ text }: { text: string }) {
   return (
     <div className="mt-2">
       <div className="flex flex-wrap gap-2">
-        {paths.map((p) => (
+        {(cands.length ? paths : []).map((p) => (
           <div key={p} className="flex items-center gap-1 rounded-full border border-outline bg-surface2 py-1 ps-3 pe-1 text-[11px]">
             <FileText size={12} />
             <span dir="ltr" className="max-w-[220px] truncate" title={p}>

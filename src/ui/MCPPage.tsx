@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { Download, Loader2, Plug, Plus, Trash2 } from 'lucide-react'
 import type { MCPServerInfo } from '../preload/index.d'
@@ -14,7 +14,7 @@ function parseEnv(text: string): Record<string, string> {
   return env
 }
 
-export function MCPPage() {
+export function MCPPage(): ReactElement | null {
   const chk = useFullCheck('mcp')
   const [servers, setServers] = useState<MCPServerInfo[]>([])
   const [adding, setAdding] = useState(false)

@@ -15,11 +15,14 @@ build
 HANDOFF.md
 
 # local scratch / build leftovers
+_local/
+_to_delete/
 summary.docx
 ov2.tgz
 %TEMP%/
 dist-installer/
 *.tsbuildinfo
+*.log
 mobile/air-final.ps1
 bench/
 .wrangler/

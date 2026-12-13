@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { ghostBtn, inputCls } from './components/ui'
@@ -5,7 +6,7 @@ import { ghostBtn, inputCls } from './components/ui'
 export type HostId = 'openrouter' | 'huggingface' | 'gemini'
 
 // "API host": where the provider's requests go. Empty / reset = the official address.
-export function HostField({ id }: { id: HostId }) {
+export function HostField({ id }: { id: HostId }): ReactElement | null {
   const [info, setInfo] = useState<{ value: string; default: string; custom: boolean } | null>(null)
   const [draft, setDraft] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)

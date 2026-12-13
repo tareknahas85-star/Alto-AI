@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { askConfirm } from './components/confirm'
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
@@ -5,7 +6,7 @@ import type { ToolInfo } from '../preload/index.d'
 import { CheckBadge, CheckButton, CheckPanel, useFullCheck } from './FullCheck'
 import { Chip, Modal, PageShell, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
-export function ToolsPage() {
+export function ToolsPage(): ReactElement | null {
   const chk = useFullCheck('tools')
   const [tools, setTools] = useState<ToolInfo[]>([])
   const [adding, setAdding] = useState(false)

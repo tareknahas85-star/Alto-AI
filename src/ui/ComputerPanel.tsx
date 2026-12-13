@@ -1,6 +1,7 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 
-export function ComputerPanel() {
+export function ComputerPanel(): ReactElement | null {
   const [st, setSt] = useState<{ enabled: boolean; sessionAllowed: boolean; autoApprove: boolean; fullAccess: boolean; alwaysAllow?: string[] }>({ enabled: false, sessionAllowed: false, autoApprove: true, fullAccess: false })
 
   const [apps, setApps] = useState<{ defaults: string[]; extra: string[] }>({ defaults: [], extra: [] })

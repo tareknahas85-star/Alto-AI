@@ -4,7 +4,7 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Custom APIs for renderer. All core logic (OpenRouter calls, skills, tools, key storage)
 // runs in the main process; the UI only talks to it through these calls.
 type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
-type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean }
+type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; orchestrator?: boolean }
 type SpeechPartResult = { ok: boolean; id?: string; url?: string; done?: boolean; error?: string }
 type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean }
 type SideStateInfo = { open: boolean; url: string | null; width: number; canGoBack: boolean }
@@ -63,11 +63,11 @@ const api = {
     get: (): Promise<boolean> => ipcRenderer.invoke('spend:get'),
     set: (on: boolean): Promise<boolean> => ipcRenderer.invoke('spend:set', on)
   },
-  master: {
-    get: (): Promise<{ value: string; recommended: string }> => ipcRenderer.invoke('master:get'),
-    candidates: (): Promise<{ value: string; label: string; tier: string; scan: unknown }[]> => ipcRenderer.invoke('master:candidates'),
-    set: (v: string): Promise<string> => ipcRenderer.invoke('master:set', v),
-    probe: (): Promise<{ chosen: string; source: string; masterModel: string; masterError: string; ms: number }> => ipcRenderer.invoke('master:probe')
+  orchestrator: {
+    get: (): Promise<{ model: string; planning: boolean; recommended: string }> => ipcRenderer.invoke('orchestrator:get'),
+    candidates: (): Promise<{ id: string; label: string; group: string }[]> => ipcRenderer.invoke('orchestrator:candidates'),
+    set: (v: string | { model?: string; planning?: boolean }): Promise<{ model: string; planning: boolean }> => ipcRenderer.invoke('orchestrator:set', v),
+    probe: (id?: string): Promise<{ ok: boolean; model: string; ms: number; error?: string; summary?: string }> => ipcRenderer.invoke('orchestrator:probe', id)
   },
   freeFirst: {
     get: (): Promise<'openrouter' | 'apinex'> => ipcRenderer.invoke('freeFirst:get'),
@@ -115,7 +115,7 @@ const api = {
     ipcRenderer.on('chat:stream', h)
     return () => ipcRenderer.removeListener('chat:stream', h)
   },
-  status: (): Promise<{ key: boolean; ollama: boolean; localMaster: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }> =>
+  status: (): Promise<{ key: boolean; ollama: boolean; localOrchestrator: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }> =>
     ipcRenderer.invoke('status:get'),
   onProgress: (cb: (tabId: string, text: string) => void): (() => void) => {
     const h = (_e: unknown, tabId: string, t: string): void => cb(tabId, t)
@@ -154,6 +154,7 @@ const api = {
   },
   models: {
     list: () => ipcRenderer.invoke('models:list'),
+    direct: () => ipcRenderer.invoke('models:direct'),
     detectLocal: () => ipcRenderer.invoke('models:detectLocal'),
     setPosition: (id: string, last: boolean) => ipcRenderer.invoke('models:setPosition', id, last),
     setKey: (id: string, key: string) => ipcRenderer.invoke('models:setKey', id, key),
@@ -187,24 +188,9 @@ const api = {
     add: (name: string, baseURL: string, apiKey: string) => ipcRenderer.invoke('platforms:add', name, baseURL, apiKey)
   },
   hf: {
-    free: (force?: boolean) => ipcRenderer.invoke('hf:free', force === true),
-    models: (): Promise<{ ok: boolean; error?: string; total: number; models: { id: string; providers: string[]; recommended: boolean }[] }> => ipcRenderer.invoke('hf:models'),
-    getModel: (): Promise<string> => ipcRenderer.invoke('hf:getModel'),
-    setModel: (id: string): Promise<boolean> => ipcRenderer.invoke('hf:setModel', id),
-    testModel: (id: string): Promise<{ ok: boolean; message: string }> => ipcRenderer.invoke('hf:testModel', id)
+    free: (force?: boolean) => ipcRenderer.invoke('hf:free', force === true)
   },
-  freeProbe: {
-      list: (): Promise<{ ok: boolean; error?: string; models: { id: string; ctx: number; created: string }[] }> => ipcRenderer.invoke('freeprobe:list'),
-      results: (): Promise<{ id: string; ok: boolean; score: number; secs: number; tool: boolean; arabic: boolean | null; note: string; at: string }[]> => ipcRenderer.invoke('freeprobe:results'),
-      test: (id: string): Promise<{ id: string; ok: boolean; score: number; secs: number; tool: boolean; arabic: boolean | null; note: string; at: string } | null> => ipcRenderer.invoke('freeprobe:test', id),
-      status: (): Promise<{ pinned: string | null; since: string | null; suggestion: { model: string; current: string; newScore: number; oldScore: number; at: string } | null; lastCheck: number; current: string }> => ipcRenderer.invoke('freeprobe:status'),
-      evaluate: (): Promise<unknown> => ipcRenderer.invoke('freeprobe:evaluate'),
-      apply: (id: string): Promise<boolean> => ipcRenderer.invoke('freeprobe:apply', id),
-      dismiss: (): Promise<boolean> => ipcRenderer.invoke('freeprobe:dismiss'),
-      unpin: (): Promise<boolean> => ipcRenderer.invoke('freeprobe:unpin'),
-      checkNow: (): Promise<boolean> => ipcRenderer.invoke('freeprobe:checkNow')
-    },
-      connectors: {
+  connectors: {
     list: () => ipcRenderer.invoke('connectors:list'),
     active: (load?: boolean) => ipcRenderer.invoke('connectors:active', load),
     connect: (id: string) => ipcRenderer.invoke('connectors:connect', id),
@@ -256,13 +242,6 @@ const api = {
     import: (entries: { title: string; content: string }[], source?: string) =>
       ipcRenderer.invoke('memory:import', entries, source),
     preview: () => ipcRenderer.invoke('memory:preview')
-  },
-  masterTest: { run: (): Promise<unknown> => ipcRenderer.invoke('masterTest:run') },
-  masterScan: {
-    start: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('masterScan:start'),
-    cancel: (): Promise<void> => ipcRenderer.invoke('masterScan:cancel'),
-    status: (): Promise<unknown> => ipcRenderer.invoke('masterScan:status'),
-    clear: (): Promise<void> => ipcRenderer.invoke('masterScan:clear')
   },
   catalog: {
     list: () => ipcRenderer.invoke('catalog:list'),
@@ -327,6 +306,8 @@ const api = {
   },
   projects: {
     setConfidential: (id: string, on: boolean) => ipcRenderer.invoke('projects:setConfidential', id, on),
+    getCostPolicy: (dir: string): Promise<'ask' | 'free-only'> => ipcRenderer.invoke('projects:getCostPolicy', dir),
+    setCostPolicy: (dir: string, policy: 'ask' | 'free-only'): Promise<'ask' | 'free-only'> => ipcRenderer.invoke('projects:setCostPolicy', dir, policy),
     list: () => ipcRenderer.invoke('projects:list'),
     files: (id: string) => ipcRenderer.invoke('projects:files', id),
     add: (dir: string) => ipcRenderer.invoke('projects:add', dir),

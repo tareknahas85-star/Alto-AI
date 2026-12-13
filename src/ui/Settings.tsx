@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactElement } from 'react'
 import { Modal, PageShell, inputCls } from './components/ui'
 import { MemoryPanel } from './MemoryPanel'
 import { MasterMemoryPanel } from './MasterMemoryPanel'
@@ -13,7 +13,7 @@ import { RemotePanel } from './RemotePanel'
 import { TransferPanel } from './TransferPanel'
 import { UpdatePanel } from './UpdatePanel'
 import { ProviderHealthPanel } from './ProviderHealthPanel'
-import { MasterTestPanel } from './MasterTestPanel'
+import { OrchestratorPanel } from './OrchestratorPanel'
 
 const KEY_NAMES = ['OPENROUTER_API_KEY', 'APINEX_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'HUGGINGFACE_API_KEY'] as const
 type KeyName = (typeof KEY_NAMES)[number]
@@ -25,7 +25,7 @@ const TABS = [
 ] as const
 type TabId = (typeof TABS)[number]['id']
 
-export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' }) {
+export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void; variant?: 'modal' | 'page' | 'inline' }): ReactElement {
   const [tab, setTab] = useState<TabId>(() => {
     try {
       const v = localStorage.getItem('air.settings.tab')
@@ -117,7 +117,7 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
             <TransferPanel />
             <UpdatePanel />
             <ProviderHealthPanel />
-            <MasterTestPanel />
+            <OrchestratorPanel />
           </>
         )}
         {tab === 'connectors' && (
@@ -140,7 +140,6 @@ export function Settings({ onClose, variant = 'modal' }: { onClose?: () => void;
   return (
     <Modal title="الإعدادات" onClose={onClose ?? (() => undefined)}>
       {form}
-      <MasterTestPanel />
     </Modal>
   )
 }

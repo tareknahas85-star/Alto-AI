@@ -1,6 +1,7 @@
+import type { ReactElement } from 'react'
 import { Chip } from './components/ui'
 
-export function CostDashboard({ messages }: { messages: { meta?: string }[] }) {
+export function CostDashboard({ messages }: { messages: { meta?: string }[] }): ReactElement | null {
   const replies = messages.filter((m) => m.meta)
   const free = replies.filter((m) => m.meta?.includes('مجاني')).length
   const cheap = replies.filter((m) => m.meta?.includes('رخيص')).length

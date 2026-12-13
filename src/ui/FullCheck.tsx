@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+/* eslint-disable react-refresh/only-export-components */
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { CheckCircle2, ListChecks, Loader2, MinusCircle, Square, XCircle } from 'lucide-react'
 import type { CheckItemInfo } from '../preload/index.d'
 import { ghostBtn } from './components/ui'
@@ -45,7 +46,7 @@ export function useFullCheck(kind: Kind): FullCheck {
   return { kind, items, running, done, touched, start, cancel }
 }
 
-export function CheckButton({ c, label = 'فحص كامل' }: { c: FullCheck; label?: string }) {
+export function CheckButton({ c, label = 'فحص كامل' }: { c: FullCheck; label?: string }): ReactElement | null {
   return c.running ? (
     <button className={ghostBtn + ' flex items-center gap-1 border border-outline'} onClick={c.cancel}>
       <Square size={14} /> إلغاء الفحص
@@ -63,7 +64,7 @@ const ICON = {
   skip: <MinusCircle size={14} className="shrink-0 text-muted" />
 }
 
-export function CheckBadge({ item }: { item?: CheckItemInfo }) {
+export function CheckBadge({ item }: { item?: CheckItemInfo }): ReactElement | null {
   if (!item) return null
   return (
     <span className={`inline-flex items-center gap-1 text-xs ${item.state === 'ok' ? 'text-success' : item.state === 'fail' ? 'text-danger' : 'text-muted'}`} title={item.message}>
@@ -74,7 +75,7 @@ export function CheckBadge({ item }: { item?: CheckItemInfo }) {
 }
 
 // Summary line ("12 تمام، 2 بدها مراجعة") + the list of results.
-export function CheckPanel({ c }: { c: FullCheck }) {
+export function CheckPanel({ c }: { c: FullCheck }): ReactElement | null {
   if (!c.touched) return null
   const list = Object.values(c.items)
   const ok = list.filter((i) => i.state === 'ok').length

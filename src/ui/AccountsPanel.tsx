@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { Loader2, Plug, PlugZap, Plus, RefreshCw, Settings2 } from 'lucide-react'
 import { CheckButton, CheckPanel, useFullCheck } from './FullCheck'
@@ -15,7 +15,7 @@ const STATUS: Record<Status, { text: string; cls: string }> = {
   'needs-setup': { text: 'بدو إعداد (مرة وحدة)', cls: 'bg-surface2 text-muted' }
 }
 
-function Card({ title, subtitle, status, children }: { title: string; subtitle: string; status?: Status; children?: ReactNode }) {
+function Card({ title, subtitle, status, children }: { title: string; subtitle: string; status?: Status; children?: ReactNode }): ReactElement | null {
   return (
     <div className={cardCls + ' space-y-3'}>
       <div className="flex items-start justify-between gap-3">
@@ -30,7 +30,7 @@ function Card({ title, subtitle, status, children }: { title: string; subtitle: 
   )
 }
 
-function GoogleCard() {
+function GoogleCard(): ReactElement | null {
   const [email, setEmail] = useState('')
   const [saved, setSaved] = useState('')
   const [write, setWrite] = useState(false)
@@ -239,7 +239,7 @@ type Def = { id: string; title: string; subtitle: string; group: 'accounts' | 'd
 
 const CAT_LABEL: Record<string, string> = { office: 'شغل ومكتب', dev: 'تطوير', cloud: 'سحابة وبنية تحتية', media: 'تصميم ووسائط', research: 'بحث ومعلومات', local: 'أدوات الجهاز' }
 
-function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?: boolean; onState?: (id: string, connected: boolean) => void }) {
+function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?: boolean; onState?: (id: string, connected: boolean) => void }): ReactElement | null {
   const id = def.id
   const [connected, setConnected] = useState(def.connected)
   useEffect(() => {
@@ -357,7 +357,7 @@ function ServiceCard({ def, suggested = false, onState }: { def: Def; suggested?
 }
 
 // Adds a custom connector = a local MCP server (command + args + env). It shows up under Extensions > MCP Servers.
-function AddConnectorModal({ onClose }: { onClose: () => void }) {
+function AddConnectorModal({ onClose }: { onClose: () => void }): ReactElement | null {
   const [form, setForm] = useState({ name: '', command: '', args: '', env: '' })
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
@@ -407,7 +407,7 @@ function AddConnectorModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-export function AccountsPanel() {
+export function AccountsPanel(): ReactElement | null {
   const [defs, setDefs] = useState<Def[] | null>(null)
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
@@ -453,7 +453,10 @@ export function AccountsPanel() {
           <div className="mb-3 flex items-center gap-3 rounded-card border border-outline bg-surface2 px-3 py-2 text-xs">
             <span className="font-medium">{on} من {total} موصّل متصل</span>
             <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-outline">
-              <span className="block h-full rounded-full bg-success" style={{ width: `%` }} />
+              <span
+                className="block h-full rounded-full bg-success"
+                style={{ width: `${total ? Math.min(100, Math.round((on / total) * 100)) : 0}%` }}
+              />
             </span>
             <span className="text-muted">زر «فحص كامل» فوق بيختبرهم كلهم مرة وحدة</span>
           </div>

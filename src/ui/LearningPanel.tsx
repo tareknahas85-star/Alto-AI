@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { askConfirm } from './components/confirm'
 import { RefreshCw, RotateCcw, X } from 'lucide-react'
@@ -6,7 +7,7 @@ import { Toggle, cardCls, ghostBtn } from './components/ui'
 
 // "What the app learned about you": all numbers are computed and kept on this device; nothing here is ever sent to a model.
 
-function Ring({ pct, size = 72, stroke = 7, children }: { pct: number; size?: number; stroke?: number; children?: ReactNode }) {
+function Ring({ pct, size = 72, stroke = 7, children }: { pct: number; size?: number; stroke?: number; children?: ReactNode }): ReactElement | null {
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
   const off = c * (1 - Math.max(0, Math.min(100, pct)) / 100)
@@ -21,7 +22,7 @@ function Ring({ pct, size = 72, stroke = 7, children }: { pct: number; size?: nu
   )
 }
 
-function History({ points }: { points: { at: number; level: number }[] }) {
+function History({ points }: { points: { at: number; level: number }[] }): ReactElement | null {
   if (points.length < 2) return <p className="text-xs text-muted">الرسم بيظهر بعد يومين من الاستخدام.</p>
   const w = 520
   const h = 110
@@ -47,7 +48,7 @@ function History({ points }: { points: { at: number; level: number }[] }) {
   )
 }
 
-export function LearningPanel() {
+export function LearningPanel(): ReactElement | null {
   const [v, setV] = useState<LearnViewInfo | null>(null)
   const [prefs, setPrefs] = useState<PrefsInfo | null>(null)
   const load = useCallback(async (): Promise<void> => {
@@ -56,8 +57,16 @@ export function LearningPanel() {
     setPrefs(b)
   }, [])
   useEffect(() => {
-    void load()
-  }, [load])
+    let alive = true
+    void Promise.all([window.api.learn.get(), window.api.prefs.get()]).then(([a, b]) => {
+      if (!alive) return
+      setV(a)
+      setPrefs(b)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
   if (!v || !prefs) return null
 
   const setPref = async (patch: Partial<PrefsInfo>): Promise<void> => {
@@ -210,7 +219,7 @@ export function LearningPanel() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-sm font-medium">اسألني قبل أداة جديدة</div>
-            <div className="text-xs text-muted">بيطلع سؤال "رح أستعمل X، موافق؟" بأول كم مرة بتنستعمل فيها أداة، وبتقدر توافق عليها دايماً.</div>
+            <div className="text-xs text-muted">بيطلع سؤال «رح أستعمل X، موافق؟» بأول كم مرة بتنستعمل فيها أداة، وبتقدر توافق عليها دايماً.</div>
           </div>
           <Toggle checked={prefs.askBeforeNewTools} label="اسألني قبل أداة جديدة" onChange={() => void setPref({ askBeforeNewTools: !prefs.askBeforeNewTools })} />
         </div>

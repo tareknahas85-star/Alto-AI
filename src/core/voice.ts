@@ -14,10 +14,11 @@ export function cleanForSpeech(text: string): string {
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/^\s{0,3}#{1,6}\s*/gm, '')
     .replace(/^\s*[-*•]\s+/gm, '')
-    .replace(/[*_~>|#=\u005E\\\/]+/g, ' ')
+    .replace(/[*_~>|#=\u005E\\/]+/g, ' ')
+    // eslint-disable-next-line no-misleading-character-class
     .replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu, ' ')
     .replace(/[\u064B-\u0652\u0640]/g, '')
-    .replace(/\s*[()\[\]{}]\s*/g, ', ')
+    .replace(/\s*[()[\]{}]\s*/g, ', ')
     .replace(/([.!?؟،,:؛]){2,}/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()

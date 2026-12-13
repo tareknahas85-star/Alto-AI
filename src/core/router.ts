@@ -1,12 +1,11 @@
 import { hostOf } from './hosts'
 import { MODEL_TIERS } from './config'
-import type { Analysis } from './master'
+import type { OrchestrationPlan } from './orchestrator'
 import { customModelsForTier } from './custom-models'
 import { catalogModelsForTier } from './catalog'
 import { freeOnly } from './spend'
 import { currentMode } from './progress'
 import { rankedFreeModels } from './free-best'
-import { pinnedFree } from './free-pin'
 import { CUSTOM_PREFIX } from './custom-models'
 import { apinexFreeIds, hasApinexKey } from './apinex'
 import { nvidiaFreeIds, hasNvidiaKey } from './nvidia'
@@ -18,8 +17,7 @@ const tier = (t: 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE', prefer: Pr
   const base = [...customModelsForTier(t, false, prefer), ...(catalogModelsForTier(t) ?? MODEL_TIERS[t]), ...customModelsForTier(t, true, prefer)]
   if (t !== 'TIER_1_FREE') return base
   // Free tier: the strongest free models OpenRouter currently offers go first (ranked automatically), then the rest.
-  const pinned = pinnedFree()
-  const openRouterBest = [...(pinned ? [pinned] : []), ...rankedFreeModels(4).filter((m) => m !== pinned)]
+  const openRouterBest = rankedFreeModels(4)
   // APInex free models join the free tier when a key is set. The user chooses which source goes first.
   const apinexBest = hasApinexKey() ? apinexFreeIds().slice(0, 4) : []
   const nvidiaBest = hasNvidiaKey() ? nvidiaFreeIds().slice(0, 3) : []
@@ -32,7 +30,7 @@ export const strongPaidModels = (): string[] => tier('TIER_3_EXPENSIVE').filter(
 // المدفوع فقط: الأقوى أولاً (TIER_3 ثم TIER_2)، من غير أي موديل مجاني.
 const paidTiers = (): string[] => [...tier('TIER_3_EXPENSIVE', 'strong'), ...tier('TIER_2_CHEAP', 'strong')].filter((m) => !m.includes(':free'))
 
-export function getTierForAnalysis(analysis: Analysis): string[] {
+export function getTierForAnalysis(analysis: OrchestrationPlan): string[] {
   // A chat run carries its own mode (free / auto / model); outside a run the global free-only guard applies.
   const mode = currentMode()
   // وضع "المجلس" بدون كاتب/ناقد محدد: مدفوع فقط (المجاني ما يدخل). حارس الصرف العام له الأولوية.

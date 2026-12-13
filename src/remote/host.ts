@@ -331,6 +331,7 @@ type Hist = unknown
 const files = new Map<string, { name: string; size: number; chunks: Buffer[]; got: number; at: number }>()
 const prepared = new Map<string, Attachment>() // `${deviceId}:${fid}`
 const MAX_FILE = 30 * 1024 * 1024
+// eslint-disable-next-line no-control-regex
 const clean = (s: string): string => s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 80) || 'file'
 const attBlock = (a: Attachment): string => '--- ' + a.name + ' [' + a.kind + ', ' + Math.round(a.size / 1024) + ' KB]\npath: ' + a.path + '\n' + (a.text ?? '') + (a.note ? '\n[ملاحظة] ' + a.note : '')
 

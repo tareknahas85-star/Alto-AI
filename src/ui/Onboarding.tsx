@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+/* eslint-disable react-refresh/only-export-components */
+import { useEffect, useState, type ReactElement } from 'react'
 import { Check, X } from 'lucide-react'
 
 export const NAME_KEY = 'air.userName'
@@ -17,7 +18,7 @@ type Msg = { ok: boolean; text: string } | null
 const STEPS = ['أهلاً', 'مفتاح OpenRouter', 'الموديلات', 'جاهز']
 
 // First-run wizard: name, OpenRouter key (free tier is enough), pull + enable models, then done.
-export function Onboarding({ onClose }: { onClose: () => void }) {
+export function Onboarding({ onClose }: { onClose: () => void }): ReactElement | null {
   const [step, setStep] = useState(0)
   const [name, setName] = useState(() => {
     try {
@@ -32,7 +33,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
   const [keyOk, setKeyOk] = useState(false)
   const [modelsOk, setModelsOk] = useState(false)
   const [freeOnly, setFreeOnly] = useState(true)
-  const [st, setSt] = useState<{ key: boolean; ollama: boolean; localMaster: boolean } | null>(null)
+  const [st, setSt] = useState<{ key: boolean; ollama: boolean; localOrchestrator: boolean } | null>(null)
 
   useEffect(() => {
     window.api.spend.get().then(setFreeOnly).catch(() => undefined)
@@ -225,7 +226,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
             </div>
             <ul className="list-disc space-y-1 ps-5 text-muted">
               <li>
-                المايسترو: {st?.localMaster ? 'محلي (Ollama)' : 'سحابي تلقائي'}
+                الأوركستريتور: {st?.localOrchestrator ? 'محلي (Ollama)' : 'سحابي تلقائي'}
                 {st && !st.ollama ? ' — Ollama مو مثبّت، وما بتحتاجه.' : ''}
               </li>
               <li>اكتب أي طلب بالدردشة وبيختار الموديل المناسب لحاله.</li>

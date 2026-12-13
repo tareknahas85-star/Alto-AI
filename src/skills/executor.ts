@@ -1,7 +1,7 @@
-import type { Analysis } from '../core/master'
+import type { OrchestrationPlan } from '../core/orchestrator'
 import { getTierForAnalysis, strongPaidModels } from '../core/router'
 import { CLAUDE_CLI_MODELS, claudeCliPath, isCliModel } from '../core/cli-models'
-import { executeWithFallback, BUILD_REQ } from '../core/fallback'
+import { executeWithFallback, BUILD_REQ, type FallbackResult } from '../core/execution'
 import { loadSkill } from './loader'
 import { buildToolset } from '../mcp/runtime'
 import type { Project } from '../core/workspace'
@@ -11,30 +11,23 @@ import { computerEnabled } from '../computer/control'
 import { BROWSER_HINT, FRESH_HINT, LOCATION_HINT, SHAMI_HINT, needsBrowser, needsFreshInfo, needsLocation } from '../core/guidance'
 import { delegationHint, isGoAhead, modelInput, routingInput } from '../core/delegation'
 
-export async function executeWithSkill(userInput: string, analysis: Analysis, extraSystem?: string, exclude: string[] = [], history: { role: 'user' | 'assistant'; content: string }[] = [], project: Project | null = null) {
+export async function executeWithSkill(
+  userInput: string,
+  analysis: OrchestrationPlan,
+  extraSystem?: string,
+  exclude: string[] = [],
+  history: { role: 'user' | 'assistant'; content: string }[] = [],
+  project: Project | null = null
+): Promise<FallbackResult> {
   let systemPrompt = 'You are a helpful assistant.'
 
-  let picked = false
-  if (analysis.skill) {
-    const s = await loadSkill(analysis.skill)
+  if (analysis.suggestedSkill) {
+    const s = await loadSkill(analysis.suggestedSkill)
     if (s && s.enabled) {
-      console.log(`[Skills] Maestro picked skill: ${s.name}`)
+      console.log(`[Skills] Orchestrator picked skill: ${s.name}`)
       systemPrompt = s.content.slice(0, 12000)
-      picked = true
-    }
-  }
-
-  if (!picked && analysis.need_skill !== 'none') {
-    const skillName = analysis.need_skill.replace('delegate-', '') // coding, research, file
-    const skill = await loadSkill(skillName)
-    if (skill && !skill.enabled) {
-      console.warn(`[Skills] Skill ${skillName} is disabled, using default`)
-    } else if (skill) {
-      console.log(`[Skills] Loaded skill: ${skill.name}`)
-      // The skill content is used as the system prompt; the user input stays untouched.
-      systemPrompt = skill.content
-    } else {
-      console.warn(`[Skills] Skill ${skillName} not found, using default`)
+    } else if (s && !s.enabled) {
+      console.warn(`[Skills] Skill ${s.name} is disabled, using default`)
     }
   }
 
@@ -94,7 +87,7 @@ export async function executeWithSkill(userInput: string, analysis: Analysis, ex
   // Agent mode: whenever a project is open or PC control is on, the tools (and skills) are always offered.
   // 5.21.14: «التحكم بالجهاز» شغّال ما يعني نبعت أدوات الجهاز (حوالي 11 ألف توكن) مع كل رسالة. بنبعتها بوضع المشروع أو لما الطلب فعلاً عن الجهاز.
   const PC_INTENT = /(افتح|شغّل|شغل|سكّر|اغلق|ثبّت|ثبت|نزّل|نزل|حمّل|حمل|لقطة|سكرين|سطح المكتب|على الجهاز|بالجهاز|الكمبيوتر|الكومبيوتر|ملف|مجلد|أدوات|ادوات|أداة|اداة|screenshot|desktop|tools?|open|launch|install|download|folder|file)/i
-  if (go || analysis.need_tools || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || PROJECT_TOOLISH.test(ri) && !!project) {
+  if (go || analysis.needsTools || fresh || needsBrowser(ri) || buildReq || project || (computerEnabled() && (mode?.kind === 'auto' || PC_INTENT.test(ri))) || (PROJECT_TOOLISH.test(ri) && !!project)) {
     try {
       toolset = await buildToolset(ri, project?.path, { fresh, confidential: !!project?.confidential, lean: (mode?.kind === 'auto' || (!!project && buildReq) || (buildReq && computerEnabled())) && (buildReq || !/(?<![\p{L}])(?:screenshot|click|window|desktop|سكرين|لقطة|اضغط|انقر|نافذة|سطح المكتب|افتح|سكّر|اغلق)(?![\p{L}])/iu.test(ri) /* كلمات كاملة فقط: "وانقرا" (قرأ) ما لازم تحسب "انقر" وتفتح كل الأدوات */) })
     } catch (err) {

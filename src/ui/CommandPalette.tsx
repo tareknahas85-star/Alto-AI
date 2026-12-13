@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { MessageSquare, Search, Sparkles, SquarePen } from 'lucide-react'
 
 type Item = { id: string; label: string; hint: string; icon: 'page' | 'chat' | 'action'; run: () => void }
@@ -15,7 +15,7 @@ export function CommandPalette({
   onPage: (id: string) => void
   onOpenConv: (id: string) => void
   onNewChat: () => void
-}) {
+}): ReactElement | null {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
@@ -33,9 +33,12 @@ export function CommandPalette({
   }, [])
   useEffect(() => {
     if (!open) return
-    setQ('')
-    setSel(0)
-    window.setTimeout(() => input.current?.focus(), 0)
+    const id = window.setTimeout(() => {
+      setQ('')
+      setSel(0)
+      input.current?.focus()
+    }, 0)
+    return () => window.clearTimeout(id)
   }, [open])
 
   const items = useMemo<Item[]>(() => {
@@ -53,7 +56,6 @@ export function CommandPalette({
 
   const needle = q.trim().toLowerCase()
   const shown = (needle ? items.filter((i) => i.label.toLowerCase().includes(needle)) : items).slice(0, 30)
-  useEffect(() => setSel(0), [needle])
 
   if (!open) return null
   const Icon = { page: Sparkles, chat: MessageSquare, action: SquarePen }
@@ -65,7 +67,10 @@ export function CommandPalette({
           <input
             ref={input}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setSel(0)
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setOpen(false)
               else if (e.key === 'ArrowDown') {

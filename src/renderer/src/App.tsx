@@ -62,7 +62,7 @@ function AboutBadge({ onSetup }: { onSetup: () => void }): ReactElement {
         <img src={appIcon} alt="" className="h-9 w-9 rounded-2xl shadow-card" />
         <div className="leading-tight">
           <div className="text-base font-semibold">Alto AI</div>
-          <div className="text-[11px] text-muted">مايسترو الموديلات</div>
+          <div className="text-[11px] text-muted">أوركستريتور الموديلات</div>
         </div>
       </button>
       {open && (

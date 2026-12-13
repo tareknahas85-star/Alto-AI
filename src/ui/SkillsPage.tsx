@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { Plus, Trash2 } from 'lucide-react'
 import type { SkillInfo } from '../preload/index.d'
@@ -24,7 +24,7 @@ function parseSkill(content: string): { description: string; body: string } {
 
 const TEMPLATE = '# اسم السكيل\n\nاكتب هون تعليمات السكيل (System Prompt)...\n'
 
-export function SkillsPage() {
+export function SkillsPage(): ReactElement | null {
   const [skills, setSkills] = useState<SkillInfo[]>([])
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -80,7 +80,7 @@ export function SkillsPage() {
   return (
     <PageShell
       title="السكيلز"
-      subtitle="تعليمات جاهزة الماستر بيختارها لحاله حسب الطلب (coding / research / file) أو ضيف سكيلك."
+      subtitle="تعليمات جاهزة الأوركستريتور بيختارها لحاله حسب الطلب (coding / research / file) أو ضيف سكيلك."
       action={
         <button className={primaryBtn + ' flex items-center gap-1'} onClick={() => setAdding(true)}>
           <Plus size={16} /> ضيف سكيل

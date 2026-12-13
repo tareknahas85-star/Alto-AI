@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import type { AgentInfo, AgentMemInfo, GateFeedItem, GateInfo } from '../preload/index.d'
 
@@ -9,7 +10,7 @@ const MODES: { id: AgentInfo['runOn']; label: string }[] = [
 const EMPTY: AgentInfo = { id: '', name: '', prompt: '', runOn: 'auto', memory: 'basic', model: '', tool: 'text', schedule: null, sources: [] }
 const field = 'rounded-lg border border-outline bg-bg px-3 py-1.5 outline-none focus:border-primary'
 
-export function AgentsPage() {
+export function AgentsPage(): ReactElement | null {
   const [list, setList] = useState<AgentInfo[]>([])
   const [form, setForm] = useState<AgentInfo>(EMPTY)
   const [gate, setGate] = useState<GateInfo>({ enabled: false, url: '', hasKey: false })

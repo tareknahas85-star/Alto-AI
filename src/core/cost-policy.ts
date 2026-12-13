@@ -63,8 +63,8 @@ export function makeCostGate(o: {
   let denied = false
   return async (model) => {
     if (o.exempt.has(model) || costClassOf(model, o.engine) !== 'key') return { ok: true }
+    if (o.policy === 'free-only') return { ok: false, reason: 'سياسة المشروع: مجاني فقط' }
     if (allowed) return { ok: true }
-    // 5.21.55: «مجاني فقط» ما عاد بيحجب بصمت: لما المجاني كلو ينجرّب وما يكفي، البرنامج بيسألك (نعم/لا) قبل أي موديل مدفوع.
     if (denied) return { ok: false, reason: 'مفتاح مدفوع: رفضت تكمل بالمفاتيح' }
     if (await o.ask(model)) {
       allowed = true
