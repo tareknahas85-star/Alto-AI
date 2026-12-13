@@ -1,7 +1,9 @@
+/* eslint-disable react-refresh/only-export-components */
+import type { ReactElement } from 'react'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }): ReactElement | null {
   useEffect(() => {
     const h = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose()
@@ -27,7 +29,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   )
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }): ReactElement | null {
   return (
     <button
       role="switch"
@@ -53,7 +55,7 @@ export const cardCls = 'rounded-card border border-outline bg-surface p-4 shadow
 // A page placed inside a hub (tabs) must not draw its own title / scroll area again.
 export const EmbedCtx = createContext(false)
 
-export function PageShell({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
+export function PageShell({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }): ReactElement | null {
   const embedded = useContext(EmbedCtx)
   if (embedded) {
     return (
@@ -79,7 +81,7 @@ export function PageShell({ title, subtitle, action, children }: { title: string
   )
 }
 
-export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }): ReactElement | null {
   return (
     <div className="mb-4 flex flex-wrap gap-2">
       {tabs.map((t) => (
@@ -117,7 +119,7 @@ export function useTab<T extends string>(key: string, ids: readonly T[], fallbac
 }
 
 // One sidebar entry that groups several pages as tabs.
-export function Hub({ title, subtitle, storageKey, tabs }: { title: string; subtitle?: string; storageKey: string; tabs: { id: string; label: string; node: ReactNode }[] }) {
+export function Hub({ title, subtitle, storageKey, tabs }: { title: string; subtitle?: string; storageKey: string; tabs: { id: string; label: string; node: ReactNode }[] }): ReactElement | null {
   const ids = tabs.map((t) => t.id)
   const [tab, pick] = useTab(storageKey, ids, ids[0])
   const cur = tabs.find((t) => t.id === tab) ?? tabs[0]
@@ -128,7 +130,7 @@ export function Hub({ title, subtitle, storageKey, tabs }: { title: string; subt
     </PageShell>
   )
 }
-export function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }): ReactElement | null {
   return (
     <div className="rounded-card border border-dashed border-outline py-16 text-center text-sm text-muted">{text}</div>
   )
@@ -140,6 +142,6 @@ export const TIER_LABEL: Record<string, { label: string; cls: string }> = {
   TIER_3_EXPENSIVE: { label: 'قوي', cls: 'bg-warning/20 text-warning' }
 }
 
-export function Chip({ children, cls = 'bg-surface2 text-muted' }: { children: ReactNode; cls?: string }) {
+export function Chip({ children, cls = 'bg-surface2 text-muted' }: { children: ReactNode; cls?: string }): ReactElement | null {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${cls}`}>{children}</span>
 }

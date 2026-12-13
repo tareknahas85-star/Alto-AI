@@ -70,6 +70,7 @@ export function addSandboxTools(defs: OpenAI.Chat.ChatCompletionTool[], handlers
       let out = ''
       let timedOut = false
       const add = (d: Buffer): void => {
+        // eslint-disable-next-line no-control-regex
         if (out.length < MAX_OUT * 2) out += d.toString('utf8').replace(/\u0000/g, '')
       }
       p.stdout.on('data', add)

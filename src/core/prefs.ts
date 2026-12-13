@@ -12,7 +12,8 @@ export type Prefs = {
   approvedTools: string[] // tool groups the user approved for good
   securityToolsEnabled: boolean // pwned_password_check / virustotal_hash_lookup (off until the user turns them on)
   autoMemoryEnabled: boolean // after a turn, save lasting facts the user stated into the memory list (visible, deletable)
-  masterModel: string // الماستر اللي اختاره المستخدم (custom:<id>)، فاضي = الافتراضي gemini-4-hydrogen
+  orchestratorModel: string // الأوركستريتور الذي اختاره المستخدم (custom:<id> أو cli/provider)، فاضي = الافتراضي gemini-2.5-flash
+  orchestratorPlanning: boolean // تخطيط خطوات التنفيذ للمهام المتوسطة والمعقدة
 }
 
 const DEFAULTS: Prefs = {
@@ -26,7 +27,8 @@ const DEFAULTS: Prefs = {
   approvedTools: [],
   securityToolsEnabled: false,
   autoMemoryEnabled: true,
-  masterModel: ''
+  orchestratorModel: '',
+  orchestratorPlanning: true
 }
 
 export function getPrefs(): Prefs {
@@ -42,7 +44,13 @@ export function getPrefs(): Prefs {
     approvedTools: Array.isArray(s.approvedTools) ? s.approvedTools.filter((x) => typeof x === 'string') : [],
     securityToolsEnabled: s.securityToolsEnabled === true,
     autoMemoryEnabled: s.autoMemoryEnabled !== false,
-    masterModel: typeof s.masterModel === 'string' ? s.masterModel : ''
+    orchestratorModel:
+      typeof s.orchestratorModel === 'string'
+        ? s.orchestratorModel
+        : typeof (s as { masterModel?: unknown }).masterModel === 'string'
+          ? ((s as { masterModel?: string }).masterModel ?? '')
+          : '',
+    orchestratorPlanning: (s as { orchestratorPlanning?: boolean }).orchestratorPlanning !== false
   }
 }
 

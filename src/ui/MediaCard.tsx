@@ -1,9 +1,10 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { FolderOpen, Play, RotateCcw } from 'lucide-react'
 import type { MediaRef } from '../core/media-msg'
 
 // A generated image / audio / video shown inside the chat (the message text only carries a small marker).
-export function MediaCard({ mediaRef, text, onRetry }: { mediaRef: MediaRef; text: string; onRetry: (r: MediaRef) => void }) {
+export function MediaCard({ mediaRef, text, onRetry }: { mediaRef: MediaRef; text: string; onRetry: (r: MediaRef) => void }): ReactElement | null {
   const [src, setSrc] = useState('')
   const [gone, setGone] = useState(false)
   const [file, setFile] = useState<{ name: string; size: number } | null>(null)

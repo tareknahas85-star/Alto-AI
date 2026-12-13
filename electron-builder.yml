@@ -1,7 +1,7 @@
-appId: com.myrouter.app
+appId: com.altoai.app
 productName: Alto AI
 directories:
-  buildResources: build
+  buildResources: resources
   output: release
 files:
   - '!**/.vscode/*'
@@ -31,7 +31,7 @@ win:
   executableName: alto-ai
   target:
     - nsis
-  icon: build/icon.png
+  icon: resources/icon.png
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
@@ -40,7 +40,6 @@ nsis:
   uninstallDisplayName: Alto AI
   createDesktopShortcut: always
 mac:
-  entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     - NSCameraUsageDescription: Application requests access to the device's camera.
     - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
@@ -56,7 +55,7 @@ linux:
     - deb
   maintainer: Tarek Nahas <tareknahas@live.com>
   category: Utility
-  icon: build/icon.png
+  icon: resources/icon.png
   executableArgs:
     - --no-sandbox
   desktop:

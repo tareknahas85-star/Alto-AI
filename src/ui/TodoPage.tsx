@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { Check, Plus, Trash2 } from 'lucide-react'
 import { Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
@@ -18,7 +18,7 @@ function legacy(): Item[] {
   }
 }
 
-export function TodoPage() {
+export function TodoPage(): ReactElement | null {
   const [items, setItems] = useState<Item[]>([])
   const [text, setText] = useState('')
   const [filter, setFilter] = useState<Filter>('open')

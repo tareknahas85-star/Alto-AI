@@ -6,7 +6,7 @@ import { knownPrice, type Price } from './pricing'
 import { isChatKind, normKind } from './media-custom'
 import { googleLoggedIn } from './google-gemini'
 import { googleNativeFetch } from './google-native'
-import { orderCustom, type Prefer, type ScanLite } from './custom-order'
+import { orderCustom, type Prefer } from './custom-order'
 
 export type Tier = 'TIER_1_FREE' | 'TIER_2_CHEAP' | 'TIER_3_EXPENSIVE'
 export type CustomModel = {
@@ -50,7 +50,7 @@ const DIRECT: Record<string, { label: string; baseURL: string; keyRef: 'OPENAI_A
   anthropic: { label: 'Anthropic', baseURL: 'https://api.anthropic.com/v1/', keyRef: 'ANTHROPIC_API_KEY' }
 }
 const DIRECT_FILE = 'direct-models.json'
-const NOT_CHAT = /(tts|whisper|transcribe|embedding|image|dall-e|moderation|realtime|audio|search|computer-use)/i
+const NOT_CHAT = /(tts|whisper|transcribe|embedding|image|dall-e|moderation|realtime|audio|search|computer-use|sora|gpt-image|omni-moderation|babbage|davinci)/i
 export function setDirectModels(p: string, ids: string[]): void {
   if (!DIRECT[p]) return
   const all = readJson<Record<string, string[]>>(DIRECT_FILE, {})
@@ -72,16 +72,19 @@ const toView = (m: CustomModel): CustomModelView => ({ ...m, hasKey: m.auth === 
 export const listCustomModelViews = (): CustomModelView[] => [...listCustomModels().filter((m) => isChatKind(m.kind)), ...directModels()].map(toView)
 export const listAllCustomModelViews = (): CustomModelView[] => listCustomModels().map(toView)
 
-// What the last manual scan says about each model (read straight from its file: master-scan imports this module).
-function scanOf(): (id: string) => ScanLite | undefined {
-  const entries = readJson<{ entries?: Record<string, ScanLite> }>('master-scan.json', {}).entries ?? {}
-  return (id) => entries[CUSTOM_PREFIX + id] ?? entries[id]
-}
-
 // Inside a tier the order is: light first for simple/medium requests, heavy first for complex ones (see custom-order.ts).
 export function customModelsForTier(tier: Tier, last = false, prefer: Prefer = 'light'): string[] {
-  const list = listCustomModels().filter((m) => m.enabled && isChatKind(m.kind) && m.tier === tier && !!m.last === last)
-  return orderCustom(list, prefer, scanOf()).map((m) => CUSTOM_PREFIX + m.id)
+  const custom = listCustomModels().filter((m) => m.enabled && isChatKind(m.kind) && m.tier === tier && !!m.last === last)
+  const extraDirect = last ? directModels().filter((m) => m.enabled && !!keyOf(m) && m.tier === tier) : []
+  const seen = new Set<string>()
+  const merged = [...custom, ...extraDirect].filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)))
+  return orderCustom(merged, prefer, () => undefined).map((m) => CUSTOM_PREFIX + m.id)
+}
+
+export function listDirectModelsForProvider(provider: 'openai' | 'anthropic'): CustomModelView[] {
+  return directModels()
+    .filter((m) => m.id.startsWith(`${provider}:`))
+    .map(toView)
 }
 
 function validBaseURL(u: string): boolean {

@@ -8,10 +8,25 @@ import { CUSTOM_PREFIX } from './custom-models'
 export type RoleEngine = 'auto' | typeof GEMINI_CLI | 'cli:claude' | typeof CODEX_CLI | `${typeof CUSTOM_PREFIX}${string}` | `${string}/${string}`
 export type Roles = { manager: RoleEngine; executor: RoleEngine; reviewer: RoleEngine }
 
-// محركات الاشتراك مخفية: إذا ما كانت مفعّلة، أي قيمة محفوظة قديماً ترجع لـ 'auto'.
-const VALID = new Set<string>(subscriptionEnginesEnabled() ? ['auto', GEMINI_CLI, 'cli:claude', CODEX_CLI] : ['auto'])
-const pick = (v: unknown): RoleEngine =>
-  typeof v === 'string' && (VALID.has(v) || (v.startsWith(CUSTOM_PREFIX) && v.length > CUSTOM_PREFIX.length) || /^(apinex:|nvidia:)?[a-z0-9._-]+\/[^\s]+$/i.test(v)) ? (v as RoleEngine) : 'auto'
+const BASE_ENGINES = new Set<string>(['auto', GEMINI_CLI, 'cli:claude', CODEX_CLI])
+const pick = (v: unknown): RoleEngine => {
+  if (typeof v !== 'string') return 'auto'
+  const sub = subscriptionEnginesEnabled()
+  if (v === 'auto') return 'auto'
+  if (
+    sub &&
+    (BASE_ENGINES.has(v) || v.startsWith('cli:claude:') || v.startsWith('cli:codex:'))
+  ) {
+    return v as RoleEngine
+  }
+  if (
+    (v.startsWith(CUSTOM_PREFIX) && v.length > CUSTOM_PREFIX.length) ||
+    /^(apinex:|nvidia:)?[a-z0-9._-]+\/[^\s]+$/i.test(v)
+  ) {
+    return v as RoleEngine
+  }
+  return 'auto'
+}
 
 export function getRoles(): Roles {
   const raw = readJson<Partial<Roles>>('roles.json', {})

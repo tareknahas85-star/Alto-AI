@@ -66,13 +66,13 @@ test('العدّاد يسجّل ويطلع تنبيه عند 70% ومرة وحد
   assert.match(fired[1]!, /90%/)
 })
 
-test('الأدوار: محركات الاشتراك مخفية افتراضياً، والمنفّذ المخصص مقبول، والدمج ما بيمسح الباقي', () => {
+test('الأدوار: محركات الاشتراك والموديل المخصص مقبولان، والدمج ما بيمسح الباقي', () => {
   process.env.TRL_TEST_DATA = tmp()
   assert.deepEqual(getRoles(), { manager: 'auto', executor: 'auto', reviewer: 'auto' })
-  // محرك اشتراك محفوظ قديماً يرجع لـ auto لأن العلم مغلق
   setRoles({ executor: 'cli:claude' })
-  assert.equal(getRoles().executor, 'auto')
-  // موديل مخصص من مزوّد عنده مفتاح: قيمة صالحة
+  assert.equal(getRoles().executor, 'cli:claude')
+  setRoles({ executor: 'cli:claude:opus' })
+  assert.equal(getRoles().executor, 'cli:claude:opus')
   setRoles({ executor: 'custom:abc123' })
   setRoles({ reviewer: 'bogus-engine' as never })
   const r = getRoles()
@@ -80,13 +80,10 @@ test('الأدوار: محركات الاشتراك مخفية افتراضيا�
   assert.equal(r.reviewer, 'auto')
 })
 
-test('feature flag: محركات الاشتراك مغلقة إلا بمتغير المطوّر', async () => {
+test('feature flag: محركات الاشتراك مفعّلة بشكل دائم', async () => {
   const { subscriptionEnginesEnabled } = await import('../src/core/feature-flags')
   delete process.env.TRL_DEV_SUBSCRIPTION_ENGINES
-  assert.equal(subscriptionEnginesEnabled(), false)
-  process.env.TRL_DEV_SUBSCRIPTION_ENGINES = '1'
   assert.equal(subscriptionEnginesEnabled(), true)
-  delete process.env.TRL_DEV_SUBSCRIPTION_ENGINES
 })
 
 test('النماذج اللي اسمها free/... تتصنّف مجانية حتى لو مكتوبة TIER_2', () => {
@@ -1362,10 +1359,11 @@ test('5.21.9 lyria: request shape and audio extraction', () => {
   assert.equal(lyriaAudio({}), null)
 })
 
-// ---- 5.21.33: master health, local guard, qualification
+// ---- Orchestrator health, local guard
 import { noteModelFailure, modelBlockReason, clearModelBlock, blockNote } from '../src/core/model-health'
 import { isLocalBaseURL } from '../src/core/local-guard'
-import { qualifies, MIN_PARSED, MIN_TOOLS } from '../src/core/master-qualify'
+import { parsePlan, formatPlanPrompt } from '../src/core/orchestrator'
+import { getPrefs } from '../src/core/prefs'
 
 test('model health: 402, no credit and bad key block a model; a manual test clears it', () => {
   const cases: [string, string][] = [
@@ -1397,13 +1395,29 @@ test('local guard: Ollama / LM Studio are local, cloud hosts are not', () => {
   assert.equal(isLocalBaseURL(undefined), false)
 })
 
-test('master qualification: thresholds and errors', () => {
-  assert.equal(qualifies(20, 19), true) // Claude Sonnet through the work account
-  assert.equal(qualifies(19, 17), true) // gemini-4-hydrogen
-  assert.equal(qualifies(MIN_PARSED, MIN_TOOLS), true)
-  assert.equal(qualifies(MIN_PARSED - 1, 20), false)
-  assert.equal(qualifies(20, MIN_TOOLS - 1), false)
-  assert.equal(qualifies(20, 20, 'انلغى'), false)
+test('orchestrator planner: parsePlan, formatPlanPrompt, and legacy prefs migration', () => {
+  process.env.TRL_TEST_DATA = tmp()
+  writeJson('prefs.json', { masterModel: 'custom:legacy-1', autoMemoryEnabled: true })
+  const prefs = getPrefs()
+  assert.equal(prefs.orchestratorModel, 'custom:legacy-1')
+  assert.equal(prefs.orchestratorPlanning, true)
+
+  const plan = parsePlan(
+    '```json\n{"complexity":"complex","taskType":"code","summary":"Build app","needsTools":true,"needsWebSearch":false,"allowWeaker":false,"reasoning":"multi-file","steps":[{"title":"Inspect files","recommendedRole":"executor","needsTools":true},{"title":"Verify build","recommendedRole":"reviewer","needsTools":false}],"suggestedSkill":"coding","reviewRequired":true}\n```',
+    'Build app',
+    'test-orch'
+  )
+  assert.equal(plan.complexity, 'complex')
+  assert.equal(plan.modelTier, 'TIER_3_EXPENSIVE')
+  assert.equal(plan.steps.length, 2)
+  assert.equal(plan.suggestedSkill, 'coding')
+  const formatted = formatPlanPrompt(plan)
+  assert.match(formatted, /Inspect files/)
+  assert.match(formatted, /Verify build/)
+
+  const broken = parsePlan('not json at all', 'مرحبا', 'rules-fallback')
+  assert.equal(broken.complexity, 'simple')
+  assert.equal(broken.steps.length, 0)
 })
 
 // ---- 5.21.34: automatic memory
@@ -1536,10 +1550,20 @@ import { routeNativeAppSkill, wantsNativeApp, NATIVE_SKILL } from '../src/core/n
 import { scanAppProject, mergeScanIntoReview } from '../src/core/app-scan'
 
 test('native app request is routed away from the wix clone skill', () => {
-  const base = { complexity: 'simple', type: 'chat', need_skill: 'none', need_tools: false, reason: '', skill: 'wix-headless-replatform' } as const
-  const out = routeNativeAppSkill('بني متل ما هو بكل تفاصيلو نيتف', { ...base }, [NATIVE_SKILL, 'wix-headless-replatform'])
-  assert.equal(out.skill, NATIVE_SKILL)
-  assert.equal(routeNativeAppSkill('build me a wix store', { ...base }, [NATIVE_SKILL, 'wix-headless-replatform']).skill, 'wix-headless-replatform')
+  const base = {
+    complexity: 'simple' as const,
+    taskType: 'chat' as const,
+    summary: '',
+    needsTools: false,
+    needsWebSearch: false,
+    reasoning: '',
+    modelTier: 'TIER_1_FREE' as const,
+    steps: [],
+    suggestedSkill: 'wix-headless-replatform'
+  }
+  const out = routeNativeAppSkill('بني متل ما هو بكل تفاصيلو نيتف', { ...base, steps: [] }, [NATIVE_SKILL, 'wix-headless-replatform'])
+  assert.equal(out.suggestedSkill, NATIVE_SKILL)
+  assert.equal(routeNativeAppSkill('build me a wix store', { ...base, steps: [] }, [NATIVE_SKILL, 'wix-headless-replatform']).suggestedSkill, 'wix-headless-replatform')
   assert.equal(wantsNativeApp('what is the weather'), false)
   assert.equal(wantsNativeApp('جرّب الأزرار ودرسو وبنيلي APK'), true)
 })
@@ -1618,9 +1642,8 @@ test('cost gate: a paid key needs one yes per run, "free only" blocks it, a hand
   assert.equal((await g2('apinex:free/a')).ok, true)
   asked = 0
   const g3 = mk('free-only', true)
-  // 5.21.55: «free-only» no longer blocks silently: it asks, and a yes lets the paid model through.
-  assert.equal((await g3('gpt-4o')).ok, true)
-  assert.equal(asked, 1)
+  assert.equal((await g3('gpt-4o')).ok, false)
+  assert.equal(asked, 0)
   assert.equal((await g3('gpt-hand')).ok, true)
 })
 

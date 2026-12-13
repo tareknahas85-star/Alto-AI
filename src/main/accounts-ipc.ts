@@ -9,7 +9,7 @@ import { loadMCPConfig, saveMCPConfig } from '../mcp/client'
 const GOOGLE = 'google-workspace'
 const AUTH_URL = /https:\/\/accounts\.google\.com\/[^\s)>\]"']+/
 
-async function googleTool(name: string) {
+async function googleTool(name: string): Promise<Awaited<ReturnType<typeof listMcpTools>>[number] | undefined> {
   const tools = await listMcpTools({ only: GOOGLE, waitMs: 120000 })
   return tools.find((t) => t.server === GOOGLE && t.name === name)
 }

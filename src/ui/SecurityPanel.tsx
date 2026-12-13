@@ -1,10 +1,11 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { Toggle, cardCls } from './components/ui'
 import { KeyField } from './KeyField'
 
 // Opt-in security tools (Pwned Passwords + VirusTotal hash lookup). Off by default; never used in confidential projects.
-export function SecurityPanel() {
+export function SecurityPanel(): ReactElement | null {
   const [on, setOn] = useState<boolean | null>(null)
   useEffect(() => {
     void window.api.prefs.get().then((p) => setOn(p.securityToolsEnabled))

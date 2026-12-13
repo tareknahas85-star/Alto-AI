@@ -3,7 +3,7 @@
 // dedicated skill with a mandatory spec -> build -> verify -> deliver flow.
 import fs from 'fs'
 import path from 'path'
-import type { Analysis } from './master'
+import type { OrchestrationPlan } from './orchestrator'
 
 export const NATIVE_SKILL = 'native-app-from-url'
 const NATIVE_WORDS = /\b(apk|android|native)\b|اندرويد|أندرويد|اندرويد|نيتف|نيتيف/i
@@ -19,11 +19,19 @@ export function isNativeRequest(input: string): boolean {
 }
 
 /** Replace a wrong web-clone/none skill by the native-app skill when the request is "build an Android app". */
-export function routeNativeAppSkill(input: string, a: Analysis, skillNames: string[]): Analysis {
-  if (!wantsNativeApp(input) || !skillNames.includes(NATIVE_SKILL)) return a
-  const wrong = !a.skill || (/^wix/i.test(a.skill) && !MENTIONS_WIX.test(input))
-  if (!wrong) return a
-  return { ...a, skill: NATIVE_SKILL, complexity: 'complex', type: 'code', need_tools: true, reason: (a.reason ? a.reason + ' | ' : '') + 'routed to ' + NATIVE_SKILL }
+export function routeNativeAppSkill(input: string, plan: OrchestrationPlan, skillNames: string[]): OrchestrationPlan {
+  if (!wantsNativeApp(input) || !skillNames.includes(NATIVE_SKILL)) return plan
+  const wrong = !plan.suggestedSkill || (/^wix/i.test(plan.suggestedSkill) && !MENTIONS_WIX.test(input))
+  if (!wrong) return plan
+  return {
+    ...plan,
+    suggestedSkill: NATIVE_SKILL,
+    complexity: 'complex',
+    taskType: 'code',
+    needsTools: true,
+    modelTier: 'TIER_3_EXPENSIVE',
+    reasoning: (plan.reasoning ? plan.reasoning + ' | ' : '') + 'routed to ' + NATIVE_SKILL
+  }
 }
 
 const SKILL_MD = `---

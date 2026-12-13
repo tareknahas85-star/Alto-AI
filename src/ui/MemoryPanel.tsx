@@ -1,9 +1,10 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { Chip, Empty, Toggle, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
 type Entry = { id: string; title: string; content: string; enabled: boolean; source?: string }
 
-export function MemoryPanel() {
+export function MemoryPanel(): ReactElement | null {
   const [items, setItems] = useState<Entry[]>([])
   const [editing, setEditing] = useState<{ id?: string; title: string; content: string } | null>(null)
   const [preview, setPreview] = useState<{ count: number; chars: number; truncated: boolean } | null>(null)
@@ -68,7 +69,7 @@ export function MemoryPanel() {
           <div>
             <div className="font-medium">الذاكرة</div>
             <p className="mt-1 text-xs text-muted">
-              المدخلات المفعّلة بتنضاف لتعليمات الموديل مع كل رسالة (حد أقصى ~6000 حرف). ما بتنبعت للماستر، بس للموديل
+              المدخلات المفعّلة بتنضاف لتعليمات الموديل مع كل رسالة (حد أقصى ~6000 حرف). ما بتنبعت للأوركستريتور، بس للموديل
               اللي بيجاوب.
             </p>
             <div className="mt-2 flex items-center gap-2 text-xs">
@@ -109,7 +110,7 @@ export function MemoryPanel() {
 
       {importing && (
         <div className={cardCls}>
-          <p className="mb-2 text-xs text-muted">الصق JSON (مصفوفة title/content) أو نص بكتل تبدأ بسطر "## العنوان".</p>
+          <p className="mb-2 text-xs text-muted">الصق JSON (مصفوفة title/content) أو نص بكتل تبدأ بسطر «## العنوان».</p>
           <textarea className={inputCls + ' h-40'} dir="ltr" value={raw} onChange={(e) => setRaw(e.target.value)} />
           {err && <p className="mt-2 text-xs text-red-500">{err}</p>}
           <div className="mt-2 flex gap-2">

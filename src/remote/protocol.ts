@@ -18,6 +18,7 @@ export type Keypair = { pk: string; sk: string }
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function lib(s: Sodium) {
   const b64 = (u: Uint8Array): string => s.to_base64(u, s.base64_variants.URLSAFE_NO_PADDING)
   const unb64 = (t: string): Uint8Array => s.from_base64(t, s.base64_variants.URLSAFE_NO_PADDING)
@@ -48,7 +49,7 @@ export function lib(s: Sodium) {
       return false
     }
   }
-  const newEphemeral = () => s.crypto_kx_keypair()
+  const newEphemeral = (): { publicKey: Uint8Array; privateKey: Uint8Array; keyType: string } => s.crypto_kx_keypair()
   const nonce = (): string => b64(s.randombytes_buf(16))
   const roomOf = (dpk: string, ppk: string): string => b64(hash(16, cat('room', unb64(dpk), unb64(ppk))))
   const newPairSecret = (): string => b64(s.randombytes_buf(32))
@@ -66,7 +67,7 @@ export function lib(s: Sodium) {
   const pairSigMsg = (T: Uint8Array): Uint8Array => cat('pair2', T)
 
   /** Directional stream keys. `role` is who is calling: the phone is the kx client, the desktop the kx server. */
-  const sessionKeys = (role: 'phone' | 'host', myPk: Uint8Array, mySk: Uint8Array, peerPk: Uint8Array, T: Uint8Array, extra?: Uint8Array) => {
+  const sessionKeys = (role: 'phone' | 'host', myPk: Uint8Array, mySk: Uint8Array, peerPk: Uint8Array, T: Uint8Array, extra?: Uint8Array): { rx: Uint8Array; tx: Uint8Array } => {
     const k = role === 'phone' ? s.crypto_kx_client_session_keys(myPk, mySk, peerPk) : s.crypto_kx_server_session_keys(myPk, mySk, peerPk)
     const mix = (label: string, raw: Uint8Array): Uint8Array => hash(32, cat(label, raw, extra ?? new Uint8Array(0)), T)
     // kx: client.tx == server.rx. Name the two directions explicitly so both sides agree.

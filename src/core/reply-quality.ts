@@ -2,7 +2,7 @@
 
 // حلقة تكرار: الموديل المنهار بيعيد نفس الجملة بصيغ متقاربة. بنطبّع الجمل ونقارن أول 30 حرف.
 export function looksLooping(text: string): boolean {
-  const norm = (s: string): string => s.replace(/[*_#>`\-—:،,.!؟?()\[\]😊🚀\d]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const norm = (s: string): string => s.replace(/[*_#>`\-—:،,.!؟?()[\]😊🚀\d]+/gu, ' ').replace(/\s+/g, ' ').trim()
   const sents = text.split(/[\n.!؟?]+/).map(norm).filter((s) => s.length > 14)
   if (sents.length < 5) return false
   const count = new Map<string, number>()

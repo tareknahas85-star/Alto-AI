@@ -33,7 +33,7 @@
 |---|---|
 | ▶️ **Full walkthrough · الشرح الكامل** (3 min · 3 دقايق) | [Watch · شوف](https://youtu.be/1pAgZwKZ9tk) |
 | 📺 **Feature by feature · ميزة بميزة** (9 short episodes · 9 حلقات قصيرة) | [Playlist · القائمة](https://www.youtube.com/playlist?list=PLcNiveD7O_pU) |
-| 🚀 **What's new in 5.21.39 · شو الجديد بـ 5.21.39** | [Changelog · السجل](CHANGELOG.md) |
+| 🚀 **What's new in 6.0.0 · شو الجديد بـ 6.0.0** | [Changelog · السجل](CHANGELOG.md) |
 | 🔔 **Channel · القناة** | [TaNa Lab on YouTube](https://www.youtube.com/@tanalabtech) |
 
 ## Download · التحميل
@@ -54,10 +54,11 @@ All files, release notes and `SHA256SUMS.txt` are on the [releases page](https:/
 
 ## English
 
-A desktop AI agent for Windows and Linux. You type one request. A small "maestro"
-model reads it, decides how hard it is, and picks the right model for the job,
-cheapest first. If a model fails, the next one takes over on its own. The chat is
-in Arabic first, right to left.
+A desktop AI agent for Windows and Linux. You type one request. A unified
+**Orchestrator** reads it (with an instant fast-path for simple chats), builds
+a step-by-step plan for medium/complex work, and picks the right model, skill,
+and tools for the job. If a model fails, the next one takes over on its own.
+The chat is in Arabic first, right to left.
 
 ### Status
 
@@ -163,24 +164,23 @@ Every change is in [CHANGELOG.md](CHANGELOG.md). Every release is on the [releas
 - Runs in the system tray
 - Has a **Notebook** page for sources, cited answers, reports, slides and video, a **Platforms** page that ranks the free models, and **Suaad**, a voice assistant (see What's new)
 
-### How the maestro delegates
+### How the Orchestrator works
 
-Every message goes through a small, fast maestro before any big model sees it.
-The maestro does not answer you. It only decides how the request should be
-handled:
+Simple chats bypass heavy planning via `fast-path`. Medium and complex tasks pass through the unified **Orchestrator** (`src/core/orchestrator/`), which produces a structured execution plan (`steps`) and picks the right skill, tools, and tier:
 
 ```text
 your message
    |
+   +--> trivial chat? --> instant fast-path (free/local)
    v
- MAESTRO (local Ollama qwen3:1.7b -> OpenRouter free models -> keyword fallback)
-   |  returns: complexity (simple/medium/complex), type (chat/code/research/file),
-   |           which skill to use, and whether tools are needed
-   +--> skill: Coding / Research / File (or any imported skill) --> its SKILL.md becomes the system prompt
-   +--> tools: needed? --> builds a toolset from your enabled connectors (MCP) and project files
+ ORCHESTRATOR (User pick / Google OAuth -> OpenRouter free -> Ollama qwen3:8b -> rule fallback)
+   |  returns: complexity (simple/medium/complex), execution steps,
+   |           suggested skill, and whether tools/review are needed
+   +--> skill: coding / research / file / native-app-from-url (or any imported skill)
+   +--> tools: enabled MCP connectors, project files, PC/browser/Android tools
    +--> tier : simple = free then cheap | medium = free, cheap, expensive | complex = expensive first
    v
- chosen model answers (if it fails, the next model in the tier takes over)
+ execution runner (if a model fails, the next candidate takes over; complex/action work goes to independent review)
 ```
 
 **How a skill is picked.** A skill is a folder with a short `SKILL.md`, for
@@ -386,7 +386,7 @@ and the licenses of the libraries it uses are in
 
 <div dir="rtl">
 
-**Alto AI** برنامج ذكاء اصطناعي بيشتغل عكمبيوترك (ويندوز أو لينكس). إنت بتكتب طلب واحد، وفي "مايسترو" صغير بيقرا الطلب وبيقدّر قديش هو صعب، وبيختار أنسب موديل للشغلة وبيبدأ بالأرخص (وغالباً المجاني). وإذا موديل فشل، التاني بياخد مكانو لحالو. المحادثة بالعربي أولاً ومن اليمين لليسار.
+**Alto AI** برنامج ذكاء اصطناعي بيشتغل عكمبيوترك (ويندوز أو لينكس). إنت بتكتب طلب واحد، وفي **أوركستريتور (Orchestrator)** موحّد بيقرا الطلب بسرعة (مع مسار فوري للدردشة البسيطة)، وبيرتب خطة تنفيذ للمهام المتوسطة والمعقدة، وبيختار أنسب موديل وسكيل وأدوات للشغلة. وإذا موديل فشل، التاني بياخد مكانو لحالو. المحادثة بالعربي أولاً ومن اليمين لليسار.
 
 > هاد مشروع شخصي بس شغّال. كل شي بيضل عجهازك، ومفاتيحك وبياناتك ما بتنبعت لأي جهة غير المزوّدين اللي إنت بتختارهم.
 
@@ -847,7 +847,7 @@ and the licenses of the libraries it uses are in
 | موديل أحمر برسالة **429** | مو غلط، هاد "مو مجاني أو خلصت حصتو". صار رمادي بالنسخة الجديدة. اختار موديل تاني مجاني. |
 | موديل بيقول **"بطيء أو مزحوم"** | جرّب بعد شوي. |
 | ما في ولا موديل بالقائمة | أضف مفتاح من صفحة **الموديلات** ودوس **اختبار وكشف الموديلات**. |
-| الماستر المحلي بنقطة حمرا | ما عندك Ollama أو الموديل مو منزّل. مو لازم، البرنامج بيستعمل موديلات OpenRouter المجانية. |
+| الأوركستريتور المحلي بنقطة حمرا | ما عندك Ollama أو موديل محلي معتمد (`qwen3:8b`). مو لازم، البرنامج بيستعمل الأوركستريتور السحابي. |
 | الصوت (سعاد) ما بيشتغل | تأكد من مفتاح Gemini، ومن إذن المايك بويندوز. بدون مفتاح بتشتغل بالوضع المحلي. |
 | فيديو الدفتر وقف بنص الشغل | حصة Gemini المجانية للصوت قليلة بالدقيقة. البرنامج بيستنى وبيعيد المحاولة لحد 6 مرات، فكمّل وانطر. |
 | التلفون ما بيتصل بالكمبيوتر | تأكد إنو عنفس الواي فاي، وإنو الربط مفعّل، وإنك سمحت لجدار الحماية عالشبكات الخاصة. |
@@ -855,19 +855,19 @@ and the licenses of the libraries it uses are in
 
 <a id="how-ar"></a>
 
-### كيف يشتغل المايسترو والمجلس
+### كيف يشتغل الأوركستريتور والمجلس
 
-#### المايسترو والسكيلز
+#### الأوركستريتور، التخطيط، والسكيلز
 
-كل رسالة بتمرق أول عمايسترو صغير وسريع قبل ما يشوفها أي موديل كبير. المايسترو **ما بيجاوبك**، بس بيقرر كيف يتعامل مع الطلب:
+الدردشة البسيطة بتمر بالمسار السريع مباشرة بدون تأخير. أما الطلبات المتوسطة والمعقدة فبتمر عبر **الأوركستريتور الموحد** قبل ما يشوفها المنفّذ:
 
-1. **التعقيد:** بسيط، متوسط، أو معقّد.
-2. **النوع:** محادثة، كود، بحث، أو ملفات.
+1. **التعقيد وخطة العمل:** بسيط، متوسط، أو معقّد، مع خطوات تنفيذ واضحة (`steps`).
+2. **النوع:** محادثة، كود، تحليل، ترجمة، وسائط، أو أتمتة.
 3. **السكيل المناسب:** بيصير ملف `SKILL.md` تبعو هو تعليمات النظام للموديل.
-4. **الأدوات:** هل الطلب بدو أدوات؟ بيجهّز أدوات من الموصّلات المفعّلة وملفات المشروع.
-5. **الفئة:** بسيط = مجاني ثم رخيص، متوسط = مجاني ورخيص وغالي، معقّد = الغالي أولاً. وإذا موديل فشل، التالي بنفس الفئة بياخد مكانو.
+4. **الأدوات والمراجعة:** هل الطلب بدو أدوات؟ وهل بيحتاج مراجعة مستقلة بعد التنفيذ؟
+5. **الفئة:** بسيط = مجاني ثم رخيص، متوسط = مجاني ورخيص وغالي، معقّد = الغالي أولاً.
 
-المايسترو نفسو بيجرّب: Ollama المحلي (`qwen3:1.7b`) ثم موديلات OpenRouter المجانية ثم قواعد كلمات احتياطية. فما بيوقف إذا ما عندك Ollama.
+الأوركستريتور نفسو بيجرّب: اختيارك اليدوي (إن وجد) ثم Google OAuth ثم OpenRouter المجاني ثم Ollama المحلي (`qwen3:8b` / `qwen3:14b` / `gemma3:12b`) ثم قواعد احتياطية حتمية، فما بيوقف أبداً.
 
 **ليش هيك أحسن:** أوفر (الموديل الغالي بس للشغل المعقّد)، وأجوبة أدق (تعليمات مخصصة للشغلة وسياق صغير)، وأدوات مناسبة (الكتابة مخفية لحد ما تفعّلها)، وصعب ينكسر (إذا شي فشل في بديل).
 

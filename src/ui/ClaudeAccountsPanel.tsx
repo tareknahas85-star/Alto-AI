@@ -3,7 +3,7 @@ import { ghostBtn, primaryBtn } from './components/ui'
 
 type St = Awaited<ReturnType<typeof window.api.claudeAcct.get>>
 
-export function ClaudeAccountsPanel() {
+export function ClaudeAccountsPanel(): ReactElement | null {
   const [s, setS] = useState<St | null>(null)
   const [msg, setMsg] = useState('')
   const [full, setFull] = useState(false)

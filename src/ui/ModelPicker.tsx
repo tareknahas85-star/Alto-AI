@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { Check, ChevronUp, Search } from 'lucide-react'
 import type { ChatMode } from '../preload/index.d'
 import { nameColor } from './brandColor'
@@ -28,7 +28,7 @@ function currentId(mode: ChatMode): string {
   return mode.kind
 }
 
-export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; picker: Entry[]; onModeChange: (m: ChatMode) => void }) {
+export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; picker: Entry[]; onModeChange: (m: ChatMode) => void }): ReactElement | null {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -36,8 +36,10 @@ export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; pi
 
   useEffect(() => {
     if (!open) return
-    setQ('')
-    window.setTimeout(() => input.current?.focus(), 0)
+    const focusTimer = window.setTimeout(() => {
+      setQ('')
+      input.current?.focus()
+    }, 0)
     const away = (e: MouseEvent): void => {
       if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
     }
@@ -47,6 +49,7 @@ export function ModelPicker({ mode, picker, onModeChange }: { mode: ChatMode; pi
     document.addEventListener('mousedown', away)
     window.addEventListener('keydown', esc)
     return () => {
+      window.clearTimeout(focusTimer)
       document.removeEventListener('mousedown', away)
       window.removeEventListener('keydown', esc)
     }

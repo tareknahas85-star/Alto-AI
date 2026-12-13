@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, Loader2, Plus } from 'lucide-react'
 import { Chip, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
@@ -7,7 +8,7 @@ type Ov = Awaited<ReturnType<typeof window.api.platforms.overview>>
 const bar = (s: number): string => (s >= 85 ? 'bg-success' : s >= 65 ? 'bg-primary' : s >= 50 ? 'bg-warning' : 'bg-muted')
 
 // 5.18.0: كل المنصات والموديلات المحمّلة منها + ترتيب عام من الأقوى للأضعف (تقدير من الاسم والحجم، مو قياس فعلي).
-export function PlatformsPage() {
+export function PlatformsPage(): ReactElement | null {
   const [ov, setOv] = useState<Ov | null>(null)
   const [freeOnly, setFreeOnly] = useState(true)
   const [open, setOpen] = useState<Set<string>>(new Set())

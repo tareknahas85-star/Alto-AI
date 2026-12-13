@@ -1,4 +1,5 @@
-import { useState } from 'react'
+/* eslint-disable react-refresh/only-export-components */
+import { useState, type ReactElement } from 'react'
 import { Modal, primaryBtn, ghostBtn } from './components/ui'
 
 // Interest id -> connector categories it suggests (see the Connectors catalog).
@@ -26,7 +27,7 @@ const OPTIONS: { id: string; label: string; hint: string }[] = [
 
 // First-run (and "change my interests") screen. It only picks which connectors are suggested; nothing is switched on by itself
 // because connecting needs the user's own sign-in or key.
-export function InterestsModal({ initial = [], onDone }: { initial?: string[]; onDone: () => void }) {
+export function InterestsModal({ initial = [], onDone }: { initial?: string[]; onDone: () => void }): ReactElement | null {
   const [sel, setSel] = useState<string[]>(initial)
   const [loc, setLoc] = useState(false)
   const toggle = (id: string): void => setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))

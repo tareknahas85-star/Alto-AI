@@ -35,6 +35,7 @@ export function quarantineEmptyFragments(projectDir: string, since: number): str
         if (st.size === 0 && st.mtimeMs >= since - 1000 && (FRAGMENT.test(e.name) || TINY_STEM.test(e.name))) {
           const qd = path.join(workDir(projectDir), '_zero-byte-quarantine')
           fs.mkdirSync(qd, { recursive: true })
+          // eslint-disable-next-line no-control-regex
           let dest = path.join(qd, e.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'empty')
           for (let i = 1; fs.existsSync(dest); i++) dest = dest.replace(/(_\d+)?$/, '_' + i)
           fs.renameSync(p, dest)

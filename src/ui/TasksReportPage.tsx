@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, RefreshCw } from 'lucide-react'
 import type { ProjectInfo, TaskRowInfo } from '../preload/index.d'
@@ -9,7 +10,7 @@ const fmtCost = (c: number): string => (c > 0 ? '$' + (c < 0.01 ? c.toFixed(4) :
 const dayKey = (t: number): string => new Date(t).toISOString().slice(0, 10)
 const csvCell = (v: string | number): string => '"' + String(v).replace(/"/g, '""') + '"'
 
-function Stat({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
+function Stat({ label, value, tone }: { label: string; value: string | number; tone?: string }): ReactElement | null {
   return (
     <div className="rounded-card border border-outline bg-surface p-3 text-center shadow-card">
       <div className={'text-xl font-semibold ' + (tone ?? '')}>{value}</div>
@@ -20,7 +21,7 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
 
 const sel = 'rounded-full border border-outline bg-surface px-3 py-1.5 text-xs outline-none'
 
-export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => void }) {
+export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => void }): ReactElement | null {
   const [rows, setRows] = useState<TaskRowInfo[] | null>(null)
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [open, setOpen] = useState<number | null>(null)
@@ -31,8 +32,9 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const [status, setStatus] = useState<'all' | 'esc' | 'fail'>('all')
   const [budget, setBudget] = useState(0)
   const [note, setNote] = useState('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const load = (): void => {
-    window.api.report.tasks().then(setRows).catch(() => setRows([]))
+    window.api.report.tasks().then((r) => { setNowMs(Date.now()); setRows(r) }).catch(() => setRows([]))
     window.api.projects.list().then((r) => setProjects(r.projects)).catch(() => undefined)
     window.api.report.budget().then(setBudget).catch(() => undefined)
   }
@@ -41,7 +43,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   const all = rows ?? []
   const models = useMemo(() => [...new Set(all.map((r) => r.model))].sort(), [all])
   const list = useMemo(() => {
-    const since = period === 'all' ? 0 : Date.now() - Number(period) * 86400000
+    const since = period === 'all' ? 0 : nowMs - Number(period) * 86400000
     const s = q.trim().toLowerCase()
     return all.filter(
       (r) =>
@@ -86,7 +88,7 @@ export function TasksReportPage({ onOpenConv }: { onOpenConv?: (id: string) => v
   // last 14 days: tasks / free tasks / escalations
   const days = useMemo(() => {
     const out: { k: string; n: number; free: number; esc: number }[] = []
-    for (let i = 13; i >= 0; i--) out.push({ k: dayKey(Date.now() - i * 86400000), n: 0, free: 0, esc: 0 })
+    for (let i = 13; i >= 0; i--) out.push({ k: dayKey(nowMs - i * 86400000), n: 0, free: 0, esc: 0 })
     all.forEach((r) => {
       const d = out.find((x) => x.k === dayKey(r.at))
       if (!d) return

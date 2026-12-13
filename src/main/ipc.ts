@@ -1,11 +1,10 @@
-import { startAndroidEmulator } from './android-emulator'
 import { BrowserWindow, ipcMain, type WebContents } from 'electron'
-import { analyzeRequest, type Analysis } from '../core/master'
+import { planRequest, ruleFallbackPlan, type OrchestrationPlan } from '../core/orchestrator'
 import { routeNativeAppSkill, ensureNativeAppSkill } from '../core/native-app-route'
 import { getSkillsDir } from '../core/paths'
 import { skillCatalog } from '../skills/loader'
 import { ensureOllama } from '../core/ollama'
-import { calculateSavedCost } from '../core/fallback'
+import { calculateSavedCost } from '../core/execution'
 import { costClassOf, COST_LABEL, getCostPolicy } from '../core/cost-policy'
 import { freeResumeInfo } from '../core/model-health'
 import { executeWithSkill } from '../skills/executor'
@@ -26,7 +25,6 @@ import { registerMediaIpc } from './media-gen'
 import { registerMediaAccountsIpc } from './media-accounts'
 import { registerAttachHandlers } from './attach'
 import { registerExtrasHandlers } from './extras'
-import { registerMasterTestHandlers } from './master-test-ipc'
 import { registerTransferHandlers } from './transfer'
 import { registerUpdateHandlers } from './updates'
 import { registerHfHandlers, hfFreeCached } from './hf'
@@ -34,7 +32,6 @@ import { registerPlatformHandlers } from './platforms'
 import { registerProviderCheck } from './provider-check'
 import { registerRemoteHandlers } from './remote-ipc'
 import { notifyPhones, setRemoteBridge } from '../remote/host'
-import { registerFreeProbeHandlers, startFreeWatch } from './freeprobe'
 import { notifyDone } from '../core/telegram'
 import { startTelegramInbound, TG_TAB } from '../core/telegram-in'
 import { registerConnectorsHandlers } from './connectors-ipc'
@@ -51,13 +48,14 @@ import { recordTurn as recordLearning } from '../core/learning'
 import { needsFreshInfo, needsLocation } from '../core/guidance'
 import { memoryPrompt } from '../core/memory'
 import { autoMemory } from '../core/auto-memory'
-import { runInContext, cancelRun, isUnattended, setRunMaster, addStage, getStages, type RunMode, pushInjection, takeLeftover } from '../core/progress'
+import { runInContext, cancelRun, isUnattended, setOrchestratorOn, addStage, getStages, type RunMode, pushInjection, takeLeftover } from '../core/progress'
 import { createStreamBatcher } from '../core/stream-batch'
 import { ensureCatalogFresh, listCatalog } from '../core/catalog'
 import { apinexFreeIds, hasApinexKey } from '../core/apinex'
 import { nvidiaFreeIds, hasNvidiaKey, startNvidiaWatch } from '../core/nvidia'
 import { badReplyReason } from '../core/reply-quality'
-import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews } from '../core/custom-models'
+import { CUSTOM_PREFIX, getCustomModel, listCustomModelViews, listDirectModelsForProvider } from '../core/custom-models'
+import { isLocalBaseURL } from '../core/local-guard'
 import { getApiKey, setApiKey } from '../store/secure-store'
 import { isGoAhead, routingInput } from '../core/delegation'
 
@@ -107,7 +105,6 @@ export function registerIpcHandlers(): void {
   registerConnectorsHandlers()
   registerAttachHandlers()
   registerExtrasHandlers()
-  registerMasterTestHandlers()
   registerTransferHandlers()
   registerUpdateHandlers()
   registerHfHandlers()
@@ -116,11 +113,10 @@ export function registerIpcHandlers(): void {
   registerHealthCheck()
   registerNetHealthHandlers()
   registerLearnHandlers()
-  registerFreeProbeHandlers()
   void ensureOllama()
 
   type Hist = { role: 'user' | 'assistant'; content: string }[]
-  type LastRun = { userMsg: string; analysis: Analysis; tried: string[]; masterMs: number; history: Hist; projectId: string | null }
+  type LastRun = { userMsg: string; plan: OrchestrationPlan; tried: string[]; orchestratorMs: number; history: Hist; projectId: string | null }
   const cleanHistory = (h: unknown): Hist => {
     if (!Array.isArray(h)) return []
     const out: Hist = []
@@ -148,12 +144,23 @@ export function registerIpcHandlers(): void {
   // Models the user may pick explicitly in a tab (enabled custom models + enabled catalog models).
   type PickerItem = { value: string; label: string; tier: string; keyed?: boolean }
   // الموديل المحلي = سيرفر على جهازك (Ollama أو LM Studio). بنعرضو بفئة «محلي» بالقائمة بس، والتوجيه بيضل يستعمل الفئة الأصلية.
-  const isLocalBase = (u?: string): boolean => /localhost|127\.0\.0\.1|:11434|:1234/i.test(u ?? '')
+  const directKeyed = (): PickerItem[] => [
+    ...(process.env.OPENAI_API_KEY
+      ? listDirectModelsForProvider('openai')
+          .filter((m) => m.enabled && m.hasKey)
+          .map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name + ' (OpenAI)', tier: m.tier, keyed: true }))
+      : []),
+    ...(process.env.ANTHROPIC_API_KEY
+      ? listDirectModelsForProvider('anthropic')
+          .filter((m) => m.enabled && m.hasKey)
+          .map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name + ' (Anthropic)', tier: m.tier, keyed: true }))
+      : [])
+  ]
   const pickerModels = (): PickerItem[] => [
-    // keyed: هل الموديل عنده مفتاح محفوظ (الواجهة تستخدمها لخيارات المنفّذ والمراجع في وضع بناء المشروع)
     ...listCustomModelViews()
       .filter((m) => m.enabled)
-      .map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name, tier: isLocalBase(m.baseURL) ? 'LOCAL' : m.tier, keyed: m.hasKey })),
+      .map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name, tier: isLocalBaseURL(m.baseURL) ? 'LOCAL' : m.tier, keyed: m.hasKey })),
+    ...directKeyed(),
     ...listCatalog()
       .models.filter((m) => m.pricePerM === 0)
       .map((m) => ({ value: m.id, label: (m.name || m.id) + ' (OpenRouter)', tier: m.tier })),
@@ -199,7 +206,7 @@ export function registerIpcHandlers(): void {
     else running--
   }
 
-  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; master?: boolean }
+  type Opts = { tabId: string; projectId: string | null; mode: RunMode; allowWeaker?: boolean; orchestrator?: boolean; master?: boolean }
 
   // 5.21.46: a "free only" project never stops at the paid question: the UI waits for the free models to come back and continues by itself.
 const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; waitSec?: number; waitKind?: string } => {
@@ -208,7 +215,7 @@ const waitInfo = (none: boolean, projectPath?: string): { freeOnly?: boolean; wa
   return { freeOnly: true, waitSec: w.sec, waitKind: w.kind }
 }
 
-const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts) => {
+const runChat = async (sender: WebContents, input: string, retry: boolean, rawHistory: unknown, o: Opts): Promise<Record<string, unknown>> => {
     // OpenRouter اختياري (انظر Onboarding): نكتفي بوجود أي مسار قابل للتشغيل، مش بمفتاح OpenRouter لحاله.
     const hasAnyRoute =
       !!process.env.OPENROUTER_API_KEY ||
@@ -216,6 +223,8 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
       !!process.env.NVIDIA_API_KEY ||
       !!process.env.GEMINI_API_KEY ||
       !!process.env.OPENAI_API_KEY ||
+      !!process.env.ANTHROPIC_API_KEY ||
+      !!process.env.HUGGINGFACE_API_KEY ||
       listCustomModelViews().some((m) => m.enabled && m.hasKey) ||
       pickerModels().some((m) => m.tier === 'SUBSCRIPTION')
     // المحادثة العادية: المجاني أولاً، وإذا فشل بتكمل للمدفوع. يكفيها أي مسار قابل للتشغيل.
@@ -247,39 +256,40 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           if (signal.aborted) return { content: '', cancelled: true }
           const started = Date.now()
           let userMsg = input
-          let analysis: Analysis
-          let masterMs = 0
+          let plan: OrchestrationPlan
+          let orchestratorMs = 0
           let exclude: string[] = []
           const history: Hist = retry && prev ? prev.history : cleanHistory(rawHistory)
           const projectId = retry && prev ? prev.projectId : o.projectId
+          const orchFlag = o.mode.kind === 'model' ? false : (o.orchestrator ?? o.master ?? o.mode.kind !== 'auto')
           if (retry && prev) {
-            analysis = o.allowWeaker ? { ...prev.analysis, allowWeaker: true } : prev.analysis
-            // Picking an explicit model again is a fresh choice, so earlier failures do not exclude it.
+            plan = o.allowWeaker ? { ...prev.plan, allowWeaker: true } : prev.plan
             exclude = o.mode.kind === 'model' ? prev.tried.filter((t) => t !== (o.mode as { id: string }).id) : o.mode.kind === 'council' && o.mode.author ? prev.tried.filter((t) => t !== (o.mode as { author?: string }).author) : prev.tried
             userMsg = prev.userMsg
-            masterMs = prev.masterMs
+            orchestratorMs = prev.orchestratorMs
           } else {
             const confP = o.projectId ? listProjects().projects.find((p) => p.id === o.projectId) : null
-            // وضع المشاريع والمجلس: بدون مايسترو (المنفّذ والمراجع هنن يلي بتحددهم). المايسترو بس بالمحادثة العادية.
-            // 5.18.0: مربع «شغّل المايسترو» لكل تبويب (o.master). الافتراضي: بناء مشروع = مطفي (قائمة المعقّد، الأقوى أولاً)، باقي الأوضاع = شغّال.
-            const useMaster = o.master ?? o.mode.kind !== 'auto'
-            // 5.21.8: الموافقة القصيرة («اي بلش») بتنحلّل مع طلبها الأصلي، ودايماً مع أدوات.
             const goAhead = isGoAhead(userMsg, history)
-            const analyzed = async (): Promise<Analysis> => {
-              const a = await analyzeRequest(routingInput(userMsg, history), !!confP?.confidential)
-              return goAhead ? { ...a, need_tools: true, complexity: a.complexity === 'simple' ? 'medium' : a.complexity } : a
+            const planned = async (): Promise<OrchestrationPlan> => {
+              const p = await planRequest(routingInput(userMsg, history), history, { skipPlanning: !!confP?.confidential })
+              return goAhead ? { ...p, needsTools: true, complexity: p.complexity === 'simple' ? 'medium' : p.complexity } : p
             }
-            // 5.21.14: موديل مختار يدوياً والمايسترو مطفي (الافتراضي): ما في تحليل ولا تحويل، الموديل المختار بيجاوب لحاله.
-            // 5.21.15: الواجهة بتبعت master=true تلقائياً لهالوضع مع إنو المربع معطّل، فما منعتمد عليها: الموديل المختار يدوياً ما بيمر بمايسترو أبداً.
-            if (o.mode.kind === 'model') analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'موديل مختار يدوياً: المايسترو مطفي', source: 'none' }
-            else if (o.mode.kind === 'auto') {
-              if (useMaster) {
-                const a = await analyzed()
-                // بناء مشروع بأدوات: ما ننزل تحت «متوسط» ولا نلغي الأدوات.
-                analysis = { ...a, complexity: a.complexity === 'simple' ? 'medium' : a.complexity, need_tools: true }
+            if (o.mode.kind === 'model') {
+              plan = ruleFallbackPlan(userMsg, 'disabled')
+              plan.complexity = 'medium'
+              plan.allowWeaker = false
+              plan.steps = []
+            } else if (o.mode.kind === 'auto') {
+              if (orchFlag) {
+                const p = await planned()
+                plan = { ...p, complexity: p.complexity === 'simple' ? 'medium' : p.complexity, needsTools: true }
               } else {
-                const base: Analysis = { complexity: 'complex', type: 'code', need_skill: 'none', need_tools: true, reason: 'بناء مشروع: المايسترو مطفي ← قائمة المعقّد (الأقوى أولاً)', source: 'none' }
-                // 5.21.40: even with the maestro off, a request to build a native Android app from a link gets the dedicated skill (no wrong web-clone skill, no WebView shortcut).
+                const base = ruleFallbackPlan(userMsg, 'disabled')
+                base.complexity = 'complex'
+                base.modelTier = 'TIER_3_EXPENSIVE'
+                base.taskType = 'code'
+                base.needsTools = true
+                base.reasoning = 'بناء مشروع: الأوركستريتور مطفي ← قائمة المعقّد (الأقوى أولاً)'
                 ensureNativeAppSkill(getSkillsDir())
                 let skillNames: string[] = []
                 try {
@@ -287,17 +297,28 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
                 } catch {
                   skillNames = []
                 }
-                analysis = routeNativeAppSkill(routingInput(userMsg, history), base, skillNames)
+                plan = routeNativeAppSkill(routingInput(userMsg, history), base, skillNames)
               }
-            } else if (useMaster) analysis = await analyzed()
-            else if (o.mode.kind === 'council') analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'المجلس: المايسترو مطفي', source: 'none' }
-            else analysis = { complexity: 'medium', type: 'chat', need_skill: 'none', need_tools: false, reason: 'محادثة عادية: المايسترو مطفي', source: 'none' }
-            masterMs = Date.now() - started
+            } else if (orchFlag) {
+              plan = await planned()
+            } else {
+              plan = ruleFallbackPlan(userMsg, 'disabled')
+              plan.complexity = 'medium'
+              plan.steps = []
+            }
+            ensureNativeAppSkill(getSkillsDir())
+            try {
+              const skillNames = (await skillCatalog()).map((c) => c.name)
+              plan = routeNativeAppSkill(routingInput(userMsg, history), plan, skillNames)
+            } catch {
+              /* ignore */
+            }
+            orchestratorMs = Date.now() - started
           }
-          setRunMaster(o.mode.kind === 'model' ? false : (o.master ?? o.mode.kind !== 'auto'))
-          addStage('تحليل المايسترو', masterMs)
+          setOrchestratorOn(orchFlag)
+          addStage('تخطيط الأوركستريتور', orchestratorMs)
           if (signal.aborted) return { content: '', cancelled: true }
-          console.log('[UI] Analysis:', analysis)
+          console.log('[UI] Plan:', plan)
           const project = projectId ? (listProjects().projects.find((p) => p.id === projectId) ?? null) : null
           setTabProject(project)
           const projectCtx = project ? buildProjectContext(project) : undefined
@@ -306,10 +327,10 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           const extra = [projectCtx, mm?.text, mem?.text].filter(Boolean).join('\n\n') || undefined
           const execStart = Date.now()
           resetCouncilTrace()
-          let result = await executeWithSkill(userMsg, analysis, extra, exclude, history, project)
+          let result = await executeWithSkill(userMsg, plan, extra, exclude, history, project)
           let council: CouncilInfo | null = null
           if (o.mode.kind === 'council' && result.modelUsed !== 'none' && result.content && !signal.aborted) {
-            const c = await runCouncil(userMsg, analysis, result as never, history, { ...(o.mode.author || o.mode.critic ? { critic: o.mode.critic, manual: true } : {}), confidential: !!project?.confidential })
+            const c = await runCouncil(userMsg, plan, result as never, history, { ...(o.mode.author || o.mode.critic ? { critic: o.mode.critic, manual: true } : {}), confidential: !!project?.confidential })
             result = c.result as typeof result
             council = c.info
           }
@@ -317,7 +338,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           addStage('تنفيذ + مراجعة', execMs)
           if (signal.aborted) return { content: '', cancelled: true }
           if (result.modelUsed === 'none' && retry) return { content: result.content, failed: true, needsChoice: true, ...waitInfo(true, project?.path ?? buildProject()?.path) }
-          lastRuns.set(o.tabId, { userMsg, analysis, tried: [...exclude, ...result.triedModels], masterMs, history, projectId })
+          lastRuns.set(o.tabId, { userMsg, plan, tried: [...exclude, ...result.triedModels], orchestratorMs, history, projectId })
           const isCustom = result.modelUsed.startsWith(CUSTOM_PREFIX)
           const isCli = isCliModel(result.modelUsed)
           const shownModel = isCli
@@ -325,25 +346,26 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
             : isCustom
               ? (getCustomModel(result.modelUsed.slice(CUSTOM_PREFIX.length))?.name ?? result.modelUsed)
               : result.modelUsed
-          const costTag = result.modelUsed === 'none' ? '' : ' · ' + COST_LABEL[costClassOf(result.modelUsed, isCliModel)] // 5.21.41: free / personal account / key
-          const saved = isCli ? 'استخدمت اشتراكك (بدون رصيد API)' : isCustom ? 'استخدمت موديلك المخصص' : calculateSavedCost(result.modelUsed, analysis)
+          const costTag = result.modelUsed === 'none' ? '' : ' · ' + COST_LABEL[costClassOf(result.modelUsed, isCliModel)]
+          const saved = isCli ? 'استخدمت اشتراكك (بدون رصيد API)' : isCustom ? 'استخدمت موديلك المخصص' : calculateSavedCost(result.modelUsed, plan)
           const u = result.usage
           const stats = {
-            masterMs,
+            orchestratorMs,
             execMs,
             totalMs: Date.now() - started,
-            master: analysis.source ?? '',
-            masterModel: analysis.masterModel ?? '',
-            masterError: analysis.masterError ?? '',
-            complexity: analysis.complexity,
-            type: analysis.type,
+            orchestrator: plan.orchestratorModel ?? '',
+            orchestratorModel: plan.orchestratorModel ?? '',
+            orchestratorError: plan.orchestratorError ?? '',
+            steps: plan.steps.map((s) => s.title),
+            complexity: plan.complexity,
+            type: plan.taskType,
             promptTokens: u?.promptTokens ?? 0,
             completionTokens: u?.completionTokens ?? 0,
             tps: u && u.genMs > 0 ? Math.round((u.completionTokens / (u.genMs / 1000)) * 10) / 10 : 0,
             est: u?.estimated ?? false,
             memory: mem?.count ?? 0,
             tools: result.toolsUsed ?? [],
-            why: (result.toolsUsed ?? []).length ? [needsFreshInfo(userMsg) ? 'الطلب بيحتاج معلومة حديثة أو خارجية فانفرضت أدوات البحث' : '', needsLocation(userMsg) ? 'الطلب عن مكانك فانعرضت أدوات الموقع' : '', analysis.need_tools ? 'المايسترو صنّف الطلب كبيحتاج أدوات' : ''].filter(Boolean).join(' + ') || 'الموديل اختارها لأنها بتناسب الطلب' : '',
+            why: (result.toolsUsed ?? []).length ? [needsFreshInfo(userMsg) ? 'الطلب بيحتاج معلومة حديثة أو خارجية فانفرضت أدوات البحث' : '', needsLocation(userMsg) ? 'الطلب عن مكانك فانعرضت أدوات الموقع' : '', plan.needsTools ? 'الأوركستريتور صنّف الطلب كبيحتاج أدوات' : ''].filter(Boolean).join(' + ') || 'الموديل اختارها لأنها بتناسب الطلب' : '',
             failures: (result.failures ?? []).map((f) => ({ ...f, model: f.model.startsWith(CUSTOM_PREFIX) ? (getCustomModel(f.model.slice(CUSTOM_PREFIX.length))?.model ?? f.model) + ' · ' + COST_LABEL[costClassOf(f.model, isCliModel)] : f.model })),
             stages: getStages(),
             retried: retry
@@ -352,7 +374,7 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
           const detail = (result as { modelDetail?: string }).modelDetail
           const effUsed = (result as { effort?: string }).effort
           const lock = project?.confidential ? ' 🔒' : ''
-          const meta = `Model: ${shownModel}${costTag}${detail && !shownModel.includes(detail) ? ' [' + detail + ']' : ''}${effUsed ? ' · effort ' + effUsed : ''}${lock} | Memory: ${mem ? mem.count + (mem.truncated ? '+' : '') : 0} | Tools: ${result.toolsUsed?.length ? result.toolsUsed.join(',') : '-'} | Skill: ${analysis.skill ?? analysis.need_skill} | ${council ? 'Council: ' + (council.revised ? 'صُحّح بعد مراجعة ' + nm(council.critic) + ' (' + council.issues + ' ملاحظات)' : council.ran ? 'راجعه ' + nm(council.critic) + ' — ' + (council.skipped ?? 'بدون تعديل') : (council.skipped ?? '')) + ' | ' : ''}${saved} | Tried: ${result.triedModels.join(' -> ')} | Stats: ${JSON.stringify(stats)}`
+          const meta = `Model: ${shownModel}${costTag}${detail && !shownModel.includes(detail) ? ' [' + detail + ']' : ''}${effUsed ? ' · effort ' + effUsed : ''}${lock} | Memory: ${mem ? mem.count + (mem.truncated ? '+' : '') : 0} | Tools: ${result.toolsUsed?.length ? result.toolsUsed.join(',') : '-'} | Skill: ${plan.suggestedSkill ?? 'none'} | ${council ? 'Council: ' + (council.revised ? 'صُحّح بعد مراجعة ' + nm(council.critic) + ' (' + council.issues + ' ملاحظات)' : council.ran ? 'راجعه ' + nm(council.critic) + ' — ' + (council.skipped ?? 'بدون تعديل') : (council.skipped ?? '')) + ' | ' : ''}${saved} | Tried: ${result.triedModels.join(' -> ')} | Stats: ${JSON.stringify(stats)}`
           if (result.modelUsed !== 'none') recordTurn(projectId, userMsg, result.content)
           // Local-only learning (counters, never text); skipped for confidential projects and scheduled runs.
           try {
@@ -386,8 +408,9 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   }
 
   const tabOf = (o: unknown): Opts => {
-    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; master?: unknown }
+    const r = (o ?? {}) as { tabId?: unknown; projectId?: unknown; mode?: unknown; allowWeaker?: unknown; orchestrator?: unknown; master?: unknown }
     return {
+      orchestrator: typeof r.orchestrator === 'boolean' ? r.orchestrator : typeof r.master === 'boolean' ? r.master : undefined,
       master: typeof r.master === 'boolean' ? r.master : undefined,
       tabId: typeof r.tabId === 'string' && r.tabId ? r.tabId : 'default',
       projectId: typeof r.projectId === 'string' ? r.projectId : null,
@@ -427,7 +450,6 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   })
   registerRemoteHandlers()
   startScheduler()
-  startFreeWatch()
   startNvidiaWatch()
   void refreshFreeRanking()
   ensureCatalogFresh()
@@ -455,10 +477,16 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
     return true
   })
   ipcMain.handle('models:picker', () => pickerModels())
-  // مرشّحو المنفّذ/المراجع: موديلات Claude/GPT/Grok/DeepSeek المدفوعة من كتالوج OpenRouter (حتى لو مو مفعّلة بالراوتر) — بتشتغل بمفتاح OpenRouter.
   ipcMain.handle('roles:candidates', () => [
-    // apinex: موديلاتو (المجانية حسب كتالوجو الحي) تظهر أولاً إذا مفتاحو موجود.
-    ...(apinexFreeIds().map((id) => ({ value: id, label: id.replace(/^apinex:/, '') + ' (apinex)', tier: 'TIER_1_FREE' }))),
+    ...listCustomModelViews()
+      .filter((m) => m.enabled && m.hasKey)
+      .map((m) => ({ value: CUSTOM_PREFIX + m.id, label: m.name + (isLocalBaseURL(m.baseURL) ? ' (محلي)' : ' (مخصص)'), tier: isLocalBaseURL(m.baseURL) ? 'LOCAL' : m.tier })),
+    ...directKeyed().map(({ value, label, tier }) => ({ value, label, tier })),
+    ...(subscriptionEnginesEnabled() && geminiCliPath() ? [{ value: GEMINI_CLI, label: 'Gemini (Antigravity)', tier: 'SUBSCRIPTION' }] : []),
+    ...(subscriptionEnginesEnabled() && codexCliPath() ? [{ value: CODEX_CLI, label: 'ChatGPT Codex (حسابك)', tier: 'SUBSCRIPTION' }] : []),
+    ...(subscriptionEnginesEnabled() && claudeCliPath() ? [CLAUDE_CLI, ...CLAUDE_CLI_MODELS.map((x) => x.id)].map((id) => ({ value: id, label: cliModelName(id), tier: 'SUBSCRIPTION' })) : []),
+    ...apinexFreeIds().map((id) => ({ value: id, label: id.replace(/^apinex:/, '') + ' (apinex)', tier: 'TIER_1_FREE' })),
+    ...nvidiaFreeIds().map((id) => ({ value: id, label: id.replace(/^nvidia:/, '') + ' (NVIDIA)', tier: 'TIER_1_FREE' })),
     ...listCatalog()
       .models.filter((m) => /^(anthropic|openai|x-ai|deepseek)\//i.test(m.id) && m.tier !== 'TIER_1_FREE' && !/:free$/i.test(m.id))
       .map((m) => ({ value: m.id, label: (m.name || m.id) + ' (OpenRouter)', tier: m.tier }))
@@ -467,7 +495,6 @@ const runChat = async (sender: WebContents, input: string, retry: boolean, rawHi
   ipcMain.handle('keys:get', (_event, key: unknown) => (isKeyName(key) ? getApiKey(key) : ''))
 
   ipcMain.handle('keys:set', (_event, key: unknown, value: unknown) => {
-    if (key === 'GEMINI_API_KEY' && typeof value === 'string' && value.trim()) void startAndroidEmulator()
     if (!isKeyName(key) || typeof value !== 'string') return false
     setApiKey(key, value)
     if (value) process.env[key] = value

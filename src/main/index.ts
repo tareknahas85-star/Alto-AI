@@ -7,7 +7,7 @@ import { registerIpcHandlers, hydrateEnvFromStore } from './ipc'
 import { installIpcSenderGuard } from './ipc-guard'
 import { registerSideIpc } from './side-ipc'
 import { registerAndroidHandlers } from './android-ipc'
-import { startAndroidEmulator, stopAndroidEmulator } from './android-emulator'
+import { stopAndroidEmulator } from './android-emulator'
 import { onWindowResized } from './side-browser'
 import { closeAllMcp } from '../mcp/runtime'
 import { shutdownRemote } from '../remote/host'
@@ -148,7 +148,6 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   registerSideIpc(() => mainWin)
   registerAndroidHandlers()
-  if (process.env.GEMINI_API_KEY) void startAndroidEmulator()
   ipcMain.handle('app:show', () => showMain())
   ipcMain.handle('app:flash', () => {
     if (mainWin && !mainWin.isDestroyed() && !mainWin.isFocused()) mainWin.flashFrame(true)

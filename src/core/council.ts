@@ -1,7 +1,7 @@
-import { executeWithFallback, type FallbackResult } from './fallback'
+import { executeWithFallback, type FallbackResult } from './execution'
 import { getTierForAnalysis, strongPaidModels } from './router'
 import { CLAUDE_CLI_MODELS, claudeCliPath, isCliModel } from './cli-models'
-import type { Analysis } from './master'
+import type { OrchestrationPlan } from './orchestrator'
 import { emitProgress, setStreamMuted } from './progress'
 
 type Hist = { role: 'user' | 'assistant'; content: string }[]
@@ -62,7 +62,7 @@ const provider = (m: string): string => (m.includes('/') ? m.split('/')[0] : m.s
 
 // Round 1 of a "council": a second model critiques the draft, then the author revises it.
 // Never throws and never makes the answer worse: any failure returns the original draft.
-export async function runCouncil(userInput: string, analysis: Analysis, draft: FallbackResult, history: Hist, pick?: { critic?: string; manual?: boolean; confidential?: boolean }): Promise<{ result: FallbackResult; info: CouncilInfo }> {
+export async function runCouncil(userInput: string, analysis: OrchestrationPlan, draft: FallbackResult, history: Hist, pick?: { critic?: string; manual?: boolean; confidential?: boolean }): Promise<{ result: FallbackResult; info: CouncilInfo }> {
   lastTrace = { draft: draft.content, draftModel: draft.modelUsed, draftUsage: draft.usage }
   const keep = (info: CouncilInfo): { result: FallbackResult; info: CouncilInfo } => {
     if (lastTrace) { lastTrace.final = draft.content; lastTrace.skipped = info.skipped }

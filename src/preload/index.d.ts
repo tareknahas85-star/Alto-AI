@@ -7,7 +7,7 @@ export type CheckItemInfo = { id: string; label: string; state: 'ok' | 'fail' | 
 export type NetResultInfo = { id: string; name: string; ok: boolean; ms: number; status?: number; error?: string; anchor?: boolean }
 export type NetDiagnosisInfo = { verdict: 'ok' | 'slow' | 'provider-down' | 'internet-down'; down: string[]; message: string; results: NetResultInfo[]; at: number }
 export type CheckResultInfo = { kind: string; items: CheckItemInfo[]; ok: number; fail: number; skipped: number; cancelled: boolean }
-export type PrefsInfo = { locationEnabled: boolean; learningEnabled: boolean; learningPaused: boolean; onboardingDone: boolean; interests: string[]; catalogEnabled: string[]; askBeforeNewTools: boolean; approvedTools: string[]; securityToolsEnabled: boolean; autoMemoryEnabled: boolean }
+export type PrefsInfo = { locationEnabled: boolean; learningEnabled: boolean; learningPaused: boolean; onboardingDone: boolean; interests: string[]; catalogEnabled: string[]; askBeforeNewTools: boolean; approvedTools: string[]; securityToolsEnabled: boolean; autoMemoryEnabled: boolean; orchestratorModel?: string; orchestratorPlanning?: boolean }
 export type LearnRing = { id: string; label: string; pct: number; detail: string; editable?: { kind: 'lang' | 'length' | 'tone'; options: { value: string; label: string }[]; current: string } }
 export type LearnViewInfo = {
   enabled: boolean
@@ -49,19 +49,8 @@ export type CustomModelInfo = {
   autoPrice?: { in: number; out: number } | null
 }
 export type ChatMode = { kind: 'free' } | { kind: 'auto' } | { kind: 'council'; author?: string; critic?: string } | { kind: 'model'; id: string }
-export type MasterScanInfo = { qualified: boolean; parsed: number; tools: number; avgMs: number; at: number }
-export type MasterCandidate = { value: string; label: string; tier: string; scan: MasterScanInfo | null }
-export type MasterScanStatus = {
-  running: boolean
-  cancelled: boolean
-  total: number
-  done: number
-  current: string
-  error?: string
-  at: number
-  entries: { id: string; label: string; total: number; parsed: number; tools: number; type: number; errors: number; avgMs: number; at: number; qualified: boolean; error?: string }[]
-}
-export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; master?: boolean }
+export type OrchestratorCandidate = { id: string; label: string; group: string }
+export type ChatOpts = { tabId: string; projectId: string | null; mode: ChatMode; allowWeaker?: boolean; orchestrator?: boolean }
 export type ChatResult = { content: string; meta?: string; cancelled?: boolean; failed?: boolean; needsChoice?: boolean; policyRefused?: boolean; freeOnly?: boolean; waitSec?: number; waitKind?: string; skillHint?: { tools: string[] } }
 export type ProjectMemoryInfo = { id: string; name: string; path: string; summary: string; tech: string[]; ports: number[]; decisions: string[]; updatedAt: number }
 export type MasterMemoryView = { projects: ProjectMemoryInfo[]; general: { text: string; at: number }[]; conflicts: { kind: string; detail: string }[] }
@@ -188,11 +177,11 @@ declare global {
         get: () => Promise<boolean>
         set: (on: boolean) => Promise<boolean>
       }
-      master: {
-        get: () => Promise<{ value: string; recommended: string }>
-        candidates: () => Promise<MasterCandidate[]>
-        set: (v: string) => Promise<string>
-        probe: () => Promise<{ chosen: string; source: string; masterModel: string; masterError: string; ms: number }>
+      orchestrator: {
+        get: () => Promise<{ model: string; planning: boolean; recommended: string }>
+        candidates: () => Promise<OrchestratorCandidate[]>
+        set: (v: string | { model?: string; planning?: boolean }) => Promise<{ model: string; planning: boolean }>
+        probe: (id?: string) => Promise<{ ok: boolean; model: string; ms: number; error?: string; summary?: string }>
       }
       freeFirst: {
         get: () => Promise<'openrouter' | 'apinex'>
@@ -227,7 +216,7 @@ declare global {
         text: (t: string) => Promise<{ ok: boolean; error?: string }>
       }
       onStream: (cb: (tabId: string, kind: 'chunk' | 'reset', text?: string) => void) => () => void
-      status: () => Promise<{ key: boolean; ollama: boolean; localMaster: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }>
+      status: () => Promise<{ key: boolean; ollama: boolean; localOrchestrator: boolean; mcpOn: number; mcpTotal: number; free: { count: number; limit: number; limited: boolean } }>
       onProgress: (cb: (tabId: string, text: string) => void) => () => void
       getKey: (key: string) => Promise<string>
       setKey: (key: string, value: string) => Promise<boolean>
@@ -267,6 +256,7 @@ declare global {
       }
       models: {
         list: () => Promise<CustomModelInfo[]>
+        direct: () => Promise<CustomModelInfo[]>
         detectLocal: () => Promise<{ runtime: string; baseURL: string; models: string[] }[]>
         fetchRemote: (id: string, all?: boolean) => Promise<{ ok: boolean; models?: { id: string; recommended: boolean; added: boolean; free: boolean }[]; error?: string }>
         importRemote: (id: string, items: (string | { id: string; free: boolean })[]) => Promise<number>
@@ -306,21 +296,6 @@ declare global {
       }
       hf: {
         free: (force?: boolean) => Promise<{ ok: boolean; error?: string; pricingKnown: boolean; total: number; models: { id: string; image: boolean; tools: boolean; providers: string[] }[] }>
-        models: () => Promise<{ ok: boolean; error?: string; total: number; models: { id: string; providers: string[]; recommended: boolean }[] }>
-        getModel: () => Promise<string>
-        setModel: (id: string) => Promise<boolean>
-        testModel: (id: string) => Promise<{ ok: boolean; message: string }>
-      }
-      freeProbe: {
-        list: () => Promise<{ ok: boolean; error?: string; models: { id: string; ctx: number; created: string }[] }>
-        results: () => Promise<{ id: string; ok: boolean; score: number; secs: number; tool: boolean; arabic: boolean | null; note: string; at: string }[]>
-        test: (id: string) => Promise<{ id: string; ok: boolean; score: number; secs: number; tool: boolean; arabic: boolean | null; note: string; at: string } | null>
-        status: () => Promise<{ pinned: string | null; since: string | null; suggestion: { model: string; current: string; newScore: number; oldScore: number; at: string } | null; lastCheck: number; current: string }>
-        evaluate: () => Promise<unknown>
-        apply: (id: string) => Promise<boolean>
-        dismiss: () => Promise<boolean>
-        unpin: () => Promise<boolean>
-        checkNow: () => Promise<boolean>
       }
       connectors: {
         active: (load?: boolean) => Promise<{ id: string; title: string; prefix: string; running: boolean; tools: number; names: string[] }[]>
@@ -511,13 +486,6 @@ declare global {
         import: (entries: { title: string; content: string }[], source?: string) => Promise<number>
         preview: () => Promise<{ text: string; count: number; truncated: boolean }>
       }
-      masterTest: { run: () => Promise<{ ok: boolean; file?: string; summary?: string; error?: string }> },
-      masterScan: {
-        start: () => Promise<{ ok: boolean; error?: string }>
-        cancel: () => Promise<void>
-        status: () => Promise<MasterScanStatus>
-        clear: () => Promise<void>
-      },
       catalog: {
         list: () => Promise<{
           fetchedAt: number
@@ -581,6 +549,8 @@ declare global {
   }
   projects: {
     setConfidential: (id: string, on: boolean) => Promise<boolean>
+    getCostPolicy: (dir: string) => Promise<'ask' | 'free-only'>
+    setCostPolicy: (dir: string, policy: 'ask' | 'free-only') => Promise<'ask' | 'free-only'>
         list: () => Promise<{ projects: ProjectInfo[]; activeId: string | null }>
         files: (id: string) => Promise<{ ok: boolean; items: { n: string; d: boolean; s?: number }[] }>
         add: (dir: string) => Promise<{ ok: boolean; project?: ProjectInfo; error?: string }>

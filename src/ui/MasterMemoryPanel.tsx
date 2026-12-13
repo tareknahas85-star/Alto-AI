@@ -1,17 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { MasterMemoryView, ProjectMemoryInfo } from '../preload/index.d'
 import { Chip, Empty, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
-function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void }) {
+function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void }): ReactElement {
   const [summary, setSummary] = useState(p.summary)
   const [ports, setPorts] = useState(p.ports.join(', '))
   const [tech, setTech] = useState(p.tech.join(', '))
-  useEffect(() => {
-    setSummary(p.summary)
-    setPorts(p.ports.join(', '))
-    setTech(p.tech.join(', '))
-  }, [p.summary, p.ports, p.tech])
   const dirty = summary !== p.summary || ports !== p.ports.join(', ') || tech !== p.tech.join(', ')
   const split = (v: string): string[] => v.split(/[,،]/).map((x) => x.trim()).filter(Boolean)
   return (
@@ -64,7 +59,7 @@ function ProjectCard({ p, onSaved }: { p: ProjectMemoryInfo; onSaved: () => void
   )
 }
 
-export function MasterMemoryPanel() {
+export function MasterMemoryPanel(): ReactElement | null {
   const [data, setData] = useState<MasterMemoryView | null>(null)
   const load = useCallback(() => window.api.masterMemory.get().then(setData), [])
   useEffect(() => {
@@ -73,7 +68,7 @@ export function MasterMemoryPanel() {
   if (!data) return null
   return (
     <section className="mb-6">
-      <h3 className="mb-1 text-base font-semibold">الذاكرة الرئيسية (كل المشاريع)</h3>
+      <h3 className="mb-1 text-base font-semibold">الذاكرة الشاملة (كل المشاريع)</h3>
       <p className="mb-3 text-xs text-muted">
         نظرة شاملة عن كل مشاريعك بتنحقن بكل محادثة، فالموديل بيعرف باقي المشاريع وبينبهك لأي تعارض (منفذ مكرر، قرار متناقض…). بتتحدث تلقائي من محادثاتك وبتقدر تعدّلها.
       </p>
@@ -89,7 +84,7 @@ export function MasterMemoryPanel() {
       ) : (
         <div className="space-y-2">
           {data.projects.map((p) => (
-            <ProjectCard key={p.id} p={p} onSaved={load} />
+            <ProjectCard key={p.id + ':' + p.updatedAt} p={p} onSaved={load} />
           ))}
         </div>
       )}

@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { askConfirm } from './components/confirm'
 import { cardCls, ghostBtn, primaryBtn } from './components/ui'
@@ -12,7 +13,7 @@ const ST = {
 }
 
 /** Sites behind the generate-image/video/audio buttons: sign in once inside the app, see the state, sign out. */
-export function MediaAccountsPanel() {
+export function MediaAccountsPanel(): ReactElement | null {
   const [rows, setRows] = useState<Row[]>([])
   const load = useCallback(() => {
     void (async () => {
@@ -36,18 +37,18 @@ export function MediaAccountsPanel() {
     load()
   }, [load])
 
-  const login = async (r: Row) => {
+  const login = async (r: Row): Promise<void> => {
     const url = await window.api.media.accountLogin(r.id)
     if (url) window.dispatchEvent(new CustomEvent('trl:open-side', { detail: url }))
   }
-  const logout = async (r: Row) => {
+  const logout = async (r: Row): Promise<void> => {
     if (!(await askConfirm(`تسجّل خروج من ${r.label} جوا البرنامج؟ (ما بيأثر على كروم أو إيدج)`))) return
     await window.api.media.accountLogout(r.id)
     load()
   }
 
   // The automatic check can be wrong after a real sign-in: the user states the real state and it wins until cleared.
-  const mark = async (r: Row, s: 'yes' | 'no' | null) => {
+  const mark = async (r: Row, s: 'yes' | 'no' | null): Promise<void> => {
     await window.api.media.accountMark(r.id, s)
     load()
   }

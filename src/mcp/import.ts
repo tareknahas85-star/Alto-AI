@@ -20,14 +20,15 @@ const SOURCES: { id: Exclude<ImportSource, 'paste'>; label: string; files: strin
 function fromObject(o: unknown): MCPServer[] {
   const out: MCPServer[] = []
   if (!o || typeof o !== 'object') return out
-  for (const [name, v] of Object.entries(o as Record<string, any>)) {
+  for (const [name, raw] of Object.entries(o as Record<string, unknown>)) {
+    const v = raw as { command?: unknown; args?: unknown; env?: unknown; disabled?: unknown } | null
     if (!v || typeof v !== 'object') continue
     if (typeof v.command !== 'string' || !v.command) continue // remote (url) servers are not supported here
     out.push({
       name,
       command: v.command,
       args: Array.isArray(v.args) ? v.args.map(String) : [],
-      env: v.env && typeof v.env === 'object' ? Object.fromEntries(Object.entries(v.env).map(([k, x]) => [k, String(x)])) : {},
+      env: v.env && typeof v.env === 'object' ? Object.fromEntries(Object.entries(v.env as Record<string, unknown>).map(([k, x]) => [k, String(x)])) : {},
       enabled: v.disabled === true ? false : true
     })
   }
@@ -36,9 +37,9 @@ function fromObject(o: unknown): MCPServer[] {
 
 // Minimal TOML reader for [mcp_servers.NAME] tables (command, args = [...], [mcp_servers.NAME.env]).
 function parseCodexToml(text: string): MCPServer[] {
-  const servers: Record<string, any> = {}
+  const servers: Record<string, Record<string, unknown>> = {}
   let cur: { name: string; env: boolean } | null = null
-  const val = (raw: string): any => {
+  const val = (raw: string): string | string[] => {
     const t = raw.trim()
     if (t.startsWith('[')) {
       try {
@@ -64,7 +65,7 @@ function parseCodexToml(text: string): MCPServer[] {
     }
     const kv = line.match(/^([\w-]+)\s*=\s*(.+)$/)
     if (kv && cur) {
-      if (cur.env) servers[cur.name].env[kv[1]] = String(val(kv[2]))
+      if (cur.env) (servers[cur.name].env as Record<string, string>)[kv[1]] = String(val(kv[2]))
       else servers[cur.name][kv[1]] = val(kv[2])
     }
   }
@@ -78,11 +79,11 @@ export function parseAny(text: string): MCPServer[] {
     const j = JSON.parse(t)
     if (j.mcpServers) return fromObject(j.mcpServers)
     if (j.servers && !Array.isArray(j.servers)) return fromObject(j.servers)
-    if (Array.isArray(j.servers)) return fromObject(Object.fromEntries(j.servers.map((s: any) => [s.name, s])))
+    if (Array.isArray(j.servers)) return fromObject(Object.fromEntries((j.servers as { name: string }[]).map((s) => [s.name, s])))
     if (j.projects && typeof j.projects === 'object') {
       // ~/.claude.json keeps per-project servers too
       const all: MCPServer[] = []
-      for (const p of Object.values<any>(j.projects)) all.push(...fromObject(p?.mcpServers))
+      for (const p of Object.values<{ mcpServers?: unknown }>(j.projects as Record<string, { mcpServers?: unknown }>)) all.push(...fromObject(p?.mcpServers))
       return all
     }
     return fromObject(j)

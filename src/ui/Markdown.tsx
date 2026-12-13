@@ -1,9 +1,10 @@
+import type { ReactElement } from 'react'
 import { useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 
 // Small, dependency-free and XSS-safe Markdown renderer (React elements only, no innerHTML).
 
-function Inline({ text }: { text: string }) {
+function Inline({ text }: { text: string }): ReactElement | null {
   const out: ReactNode[] = []
   const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))/g
   let last = 0
@@ -32,7 +33,7 @@ function Inline({ text }: { text: string }) {
   return <>{out}</>
 }
 
-function CodeBlock({ code, lang }: { code: string; lang: string }) {
+function CodeBlock({ code, lang }: { code: string; lang: string }): ReactElement | null {
   const [copied, setCopied] = useState(false)
   const copy = async (): Promise<void> => {
     try {
@@ -67,7 +68,7 @@ const splitRow = (l: string): string[] =>
     .split('|')
     .map((c) => c.trim())
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text }: { text: string }): ReactElement | null {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const blocks: ReactNode[] = []
   let i = 0

@@ -15,11 +15,11 @@ export const MODEL_TIERS = {
     "openai/gpt-4o"
   ]
 }
-// The "maestro": tried in order until one answers. Free models only (the account has no credit); openrouter/free is the last safety net.
-export const MASTER_MODELS = [
-  "qwen/qwen3.8-27b:free",
-  "google/gemma-4-31b-it:free",
-  "nvidia/nemotron-3.5-lightning:free",
-  "openrouter/free"
+// The "orchestrator": tried in order as OpenRouter free fallbacks if no Google OAuth / user-picked orchestrator is available.
+export const ORCHESTRATOR_MODELS = [
+  'qwen/qwen3.8-27b:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'openrouter/free'
 ]
 export const OPENROUTER_MODELS_API = "https://openrouter.ai/api/v1/models"

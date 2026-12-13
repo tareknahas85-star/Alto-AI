@@ -1,9 +1,10 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 import { Loader2, MapPin } from 'lucide-react'
 import { Toggle, cardCls, ghostBtn } from './components/ui'
 
 // Opt-in location tools (get_location + nearby_places). Off by default; never used in confidential projects.
-export function LocationPanel() {
+export function LocationPanel(): ReactElement | null {
   const [on, setOn] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')

@@ -1,10 +1,10 @@
-﻿import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState, type ReactElement } from 'react'
 import { askConfirm } from './components/confirm'
 import { CheckCircle2, ChevronDown, ChevronLeft, FolderOpen, Lock, Plus, Trash2 } from 'lucide-react'
 import type { ConversationSummary, ProjectInfo } from '../preload/index.d'
 import { Chip, Empty, PageShell, cardCls, ghostBtn, inputCls, primaryBtn } from './components/ui'
 
-export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, onNewInProject }: { onChanged: () => void; onOpen: (p: ProjectInfo) => void; openIds: string[]; convs: ConversationSummary[]; onOpenConv: (id: string) => void; onNewInProject: (p: ProjectInfo) => void }) {
+export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, onNewInProject }: { onChanged: () => void; onOpen: (p: ProjectInfo) => void; openIds: string[]; convs: ConversationSummary[]; onOpenConv: (id: string) => void; onNewInProject: (p: ProjectInfo) => void }): ReactElement {
   const [data, setData] = useState<{ projects: ProjectInfo[]; activeId: string | null }>({ projects: [], activeId: null })
   const [path, setPath] = useState('')
   const [error, setError] = useState('')
@@ -12,11 +12,22 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
   const [files, setFiles] = useState<{ n: string; d: boolean; s?: number }[] | null>(null)
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  useEffect(() => {
+  const [costPolicy, setCostPolicy] = useState<'ask' | 'free-only'>('ask')
+  const openView = (id: string | null): void => {
+    setView(id)
     setFiles(null)
     setQ('')
-    if (view) void window.api.projects.files(view).then((r) => setFiles(r.items))
-  }, [view])
+  }
+  useEffect(() => {
+    if (!view) return
+    let alive = true
+    void window.api.projects.files(view).then((r) => alive && setFiles(r.items))
+    const proj = data.projects.find((p) => p.id === view)
+    if (proj) void window.api.projects.getCostPolicy(proj.path).then((p) => alive && setCostPolicy(p))
+    return () => {
+      alive = false
+    }
+  }, [view, data.projects])
   const load = useCallback(() => window.api.projects.list().then(setData), [])
   useEffect(() => {
     load()
@@ -36,7 +47,7 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
         title={vp.name}
         subtitle="صفحة المشروع: معلوماته ومحادثاته وملفاته."
         action={
-          <button className={ghostBtn} onClick={() => setView(null)}>
+          <button className={ghostBtn} onClick={() => openView(null)}>
             ← كل المشاريع
           </button>
         }
@@ -48,6 +59,17 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
             {vp.confidential && <Chip cls="bg-warning/20 text-warning"><Lock size={12} /> سري</Chip>}
             <button className={primaryBtn} onClick={() => onOpen(vp)}>{openHere ? 'روح عالتبويب' : 'فتح بتبويب'}</button>
             <button className={ghostBtn} onClick={() => onNewInProject(vp)}><Plus size={14} /> محادثة جديدة</button>
+            <button
+              className={ghostBtn}
+              title="سياسة الكلفة للمشروع: مجاني فقط أو اسألني قبل المفاتيح المدفوعة"
+              onClick={async () => {
+                const next = costPolicy === 'free-only' ? 'ask' : 'free-only'
+                const saved = await window.api.projects.setCostPolicy(vp.path, next)
+                setCostPolicy(saved)
+              }}
+            >
+              {costPolicy === 'free-only' ? '💸 مجاني فقط' : '💳 اسألني قبل الدفع'}
+            </button>
           </div>
         </div>
         <div className={cardCls + ' mb-3'}>
@@ -136,7 +158,7 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
               <Fragment key={p.id}><div className={cardCls + ` flex items-center justify-between gap-3 ${active ? 'ring-2 ring-primary' : ''}`}>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <button className="font-semibold hover:underline" title="صفحة المشروع" onClick={() => setView(p.id)}>{p.name}</button>
+                    <button className="font-semibold hover:underline" title="صفحة المشروع" onClick={() => openView(p.id)}>{p.name}</button>
                     {active && <Chip cls="bg-primary/15 text-primary"><CheckCircle2 size={12} /> مفتوح بتبويب</Chip>}
                     {p.confidential && <Chip cls="bg-warning/20 text-warning"><Lock size={12} /> سري — موديلات مدفوعة قوية بس</Chip>}
                   </div>
@@ -159,7 +181,7 @@ export function ProjectsPage({ onChanged, onOpen, openIds, convs, onOpenConv, on
                   >
                     {active ? 'روح عالتبويب' : 'فتح'}
                   </button>
-                  <button className={ghostBtn} onClick={() => setView(p.id)}>
+                  <button className={ghostBtn} onClick={() => openView(p.id)}>
                     صفحة المشروع
                   </button>
                   <button

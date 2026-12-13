@@ -1,6 +1,7 @@
+import type { ReactElement } from 'react'
 import { useEffect, useState } from 'react'
 
-export function SpendPanel() {
+export function SpendPanel(): ReactElement | null {
   const [on, setOn] = useState(true)
   useEffect(() => {
     void window.api.spend.get().then(setOn)

@@ -1,15 +1,16 @@
+import type { ReactElement } from 'react'
 import { useState } from 'react'
 
 type Sel = { keys: boolean; skills: boolean; memory: boolean; mcp: boolean; conversations: boolean }
 const LABELS: [keyof Sel, string][] = [
   ['keys', 'المفاتيح والموديلات المخصصة والإعدادات (OpenRouter، Gemini، Telegram، API host...)'],
   ['skills', 'السكيلز'],
-  ['memory', 'الذاكرة (العامة وذاكرة الماستر)'],
+  ['memory', 'الذاكرة (العامة والذاكرة الشاملة)'],
   ['mcp', 'سيرفرات MCP (مسارات ويندوز ما بتنفع على لينكس)'],
   ['conversations', 'المحادثات (كبيرة وممكن فيها محتوى مشاريع)']
 ]
 
-export function TransferPanel() {
+export function TransferPanel(): ReactElement | null {
   const [sel, setSel] = useState<Sel>({ keys: true, skills: true, memory: true, mcp: false, conversations: false })
   const [pw, setPw] = useState('')
   const [msg, setMsg] = useState('')
